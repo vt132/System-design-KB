@@ -1,0 +1,13 @@
+{
+  "version": "0.2",
+  "language": "en",
+  "words": [
+    "kbcore", "kbserver", "kbingest", "kbcli", "sdkb",
+    "pyproject", "httpx", "typer", "pydantic", "rapidfuzz", "trafilatura", "feedparser",
+    "genai", "importlinter", "hatchling", "uvicorn", "mypy", "pytest", "respx", "graphviz",
+    "Redpanda", "Valkey", "SePay", "VNPay", "ZaloPay", "PayOS", "eKYC", "Jepsen", "dbdb",
+    "Wikidata", "SPARQL", "Obsidian", "wikilinks", "frontmatter", "BM25", "nDCG", "MRR",
+    "slopsquatting", "typosquat", "selfhosted", "Antigravity"
+  ],
+  "ignorePaths": ["docs/images/**", "LICENSE", "LICENSE-CONTENT", "uv.lock"]
+}

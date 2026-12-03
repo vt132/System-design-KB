@@ -1,0 +1,47 @@
+name: CI
+
+# Runs on pull requests (including forks) and on pushes to main.
+# Uses NO secrets: untrusted PR code must never see credentials (docs/08 §8.3 L6).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      # TODO(M0-2): commit uv.lock and switch to `uv sync --locked`.
+      - name: Install (core + dev tools)
+        run: uv sync
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Format
+        run: uv run ruff format --check .
+
+      - name: Type-check
+        run: uv run mypy
+
+      - name: Package boundaries
+        run: uv run lint-imports
+
+      - name: Tests
+        run: uv run pytest

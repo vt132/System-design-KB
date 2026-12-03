@@ -1,0 +1,41 @@
+# Secrets & local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Personal agent files (shared rules live in AGENTS.md)
+CLAUDE.local.md
+.claude/settings.local.json
+AGENTS.override.md
+GEMINI.local.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Generated artifacts (rebuilt from kb/ by kbcore)
+kb.sqlite
+*.sqlite-journal
+kb/**/_index.md
+llms.txt
+
+# Ingestion state & private provenance cache (never published, see docs/06 §6.2)
+.kbingest/
+.cache/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

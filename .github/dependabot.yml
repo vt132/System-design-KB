@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Keeps workflow actions current. Pin them to commit SHAs once the repo is on GitHub.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

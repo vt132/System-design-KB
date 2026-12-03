@@ -1,0 +1,96 @@
+[project]
+name = "system-design-kb"
+dynamic = ["version"]
+description = "A vectorless, AI-agent-friendly knowledge base of system-design components and concepts."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "LICENSE-CONTENT"]
+dependencies = [
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "markdown-it-py>=3.0",
+    "rapidfuzz>=3.0",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+# Versions of fast-moving SDKs are confirmed in spikes M4-0 (mcp) and M6-0 (google-genai).
+server = ["mcp>=1.9", "fastapi>=0.115", "uvicorn>=0.30"]
+ingest = ["httpx>=0.27", "trafilatura>=1.12", "feedparser>=6.0", "google-genai>=1.0"]
+
+[project.scripts]
+kb = "kbcli.main:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "import-linter>=2.0",
+    "types-PyYAML",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/kbcore/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kbcore", "src/kbserver", "src/kbingest", "src/kbcli"]
+
+# ---------------------------------------------------------------- tooling
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+# Diagram tooling is linted separately later; keep the first CI runs focused on the packages.
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Lets `python -m pytest` work without installing the project (pydantic, pyyaml, typer, pytest needed).
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+
+# ------------------------------------------- package boundaries (docs/10 §10.2)
+
+[tool.importlinter]
+root_packages = ["kbcore", "kbserver", "kbingest", "kbcli"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "kbcore is independent of the other packages"
+type = "forbidden"
+source_modules = ["kbcore"]
+forbidden_modules = ["kbserver", "kbingest", "kbcli"]
+
+[[tool.importlinter.contracts]]
+name = "kbserver never imports kbingest or kbcli"
+type = "forbidden"
+source_modules = ["kbserver"]
+forbidden_modules = ["kbingest", "kbcli"]
+
+[[tool.importlinter.contracts]]
+name = "kbingest never imports kbserver or kbcli"
+type = "forbidden"
+source_modules = ["kbingest"]
+forbidden_modules = ["kbserver", "kbcli"]
+
+[[tool.importlinter.contracts]]
+name = "only kbingest talks to the network or the LLM"
+type = "forbidden"
+source_modules = ["kbcore", "kbserver", "kbcli"]
+forbidden_modules = ["httpx", "requests", "google"]
