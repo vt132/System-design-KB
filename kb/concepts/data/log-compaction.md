@@ -3,7 +3,7 @@ id: log-compaction
 kind: concept
 concept_type: technique
 level: stub
-reviewed: false
+reviewed: true
 category: data
 abstract: Keep only the latest record for each key in a log, so the log stays bounded while still holding the full current state.
 aliases:

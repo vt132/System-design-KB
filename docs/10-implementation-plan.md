@@ -70,7 +70,7 @@ Repo, tooling and CI. Exit: CI is green on an empty skeleton.
 ### M1: Content seed (runs alongside M2)
 Taxonomy v1 and the hand-written quality bar. Exit: about 10 `card` entries plus the concepts they tag, all hand-checked.
 
-**Status (2026-12-04): done, except 2 concepts awaiting a grounding decision.** The maintainer approved the 13 cards and all 28 grounded concepts (`reviewed: true`).
+**Status (2026-12-04): done.** The maintainer approved the 13 cards and all 30 concepts (`reviewed: true`). `reconciliation` and `log-compaction` are approved exceptions with `grounded: false` (no anchor catalog covers them).
 - `scope.md`, `kb/vocab/taxonomy.yaml` (48 component + 7 concept categories), facet vocab for data, messaging and payment, and 27 concept stubs.
 - 10 component cards and 3 concept cards, built from source-checked research (every changeable fact has a source URL and `as_of`).
 - 33 golden queries.
