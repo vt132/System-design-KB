@@ -27,9 +27,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      # TODO(M0-2): commit uv.lock and switch to `uv sync --locked`.
-      - name: Install (core + dev tools)
-        run: uv sync
+      - name: Install (core + server extra + dev tools, from uv.lock)
+        run: uv sync --locked --extra server
 
       - name: Lint
         run: uv run ruff check .
@@ -45,3 +44,26 @@ jobs:
 
       - name: Tests
         run: uv run pytest
+
+  docker:
+    # Builds the same image as the local deployment (compose.yaml) and smoke-tests it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --build-arg KB_BUILD_ID=${{ github.sha }} -t system-design-kb:ci .
+
+      - name: Smoke test (read-only, non-root, no capabilities)
+        run: |
+          docker run -d --name kb --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -p 127.0.0.1:8080:8080 system-design-kb:ci
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/version | grep -q '"build_id":"${{ github.sha }}"'
+
+      - name: Container logs
+        if: always()
+        run: docker logs kb || true

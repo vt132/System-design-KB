@@ -1,0 +1,20 @@
+# Local deployment of the read-only KB server.
+#   docker compose up --build -d        start (rebuilds on code changes)
+#   curl http://127.0.0.1:8080/healthz  check
+#   docker compose down                 stop
+services:
+  kb:
+    build:
+      context: .
+      args:
+        KB_BUILD_ID: ${KB_BUILD_ID:-local}
+    image: system-design-kb:local
+    ports:
+      - "127.0.0.1:8080:8080" # bound to localhost only
+    read_only: true # the server never writes to disk (docs/03)
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

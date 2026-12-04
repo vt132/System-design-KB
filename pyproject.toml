@@ -29,6 +29,7 @@ dev = [
     "mypy>=1.11",
     "import-linter>=2.0",
     "types-PyYAML",
+    "httpx>=0.27",  # FastAPI TestClient in tests (not used by kbserver itself)
 ]
 
 [build-system]

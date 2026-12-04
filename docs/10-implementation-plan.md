@@ -118,7 +118,7 @@ Exit: Claude Code and one other MCP client can use the KB, both locally (stdio) 
 | M4-2 | `kb serve --stdio` | M4-1 | S | Works in Claude Code as a local MCP server |
 | M4-3 | FastAPI app: `/mcp` (stateless), `/api/v1/*` REST + OpenAPI, `/raw/*`, `/llms.txt`; ETag = build id | M4-1 | M | HTTP tests |
 | M4-4 | Bearer API keys, per-key rate limit, structured JSON demand log to stdout | M4-3 | M | Without a key → 401; over the limit → 429; log lines match the schema |
-| M4-5 | Dockerfile (core + server extras, `kb.sqlite` baked in, read-only) | M4-3 | S | Image runs locally |
+| M4-5 | Dockerfile (core + server extras, `kb.sqlite` baked in, read-only) | M4-3 | S | Image runs locally. **Done early as a walking skeleton:** `Dockerfile` + `compose.yaml` serve `/healthz` and `/version`, and CI builds and smoke-tests the image. Still to do: bake in `kb.sqlite` (after M2) |
 | M4-6 | Deploy workflow (on `main` only, secrets used only here) → hosting target | M4-5, **Q5** | M | Public endpoint works with a key |
 | M4-7 | MVP release: README quick-start for connecting an agent | M4-6 | S | A new user connects in under 5 minutes |
 

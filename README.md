@@ -10,6 +10,17 @@ A public, AI-agent-friendly knowledge base of **system-design components** (data
 
 ![System overview](docs/images/architecture-overview.svg)
 
+## Run it locally
+
+```bash
+docker compose up --build -d
+curl http://127.0.0.1:8080/healthz      # {"status":"ok"}
+curl http://127.0.0.1:8080/version      # {"version":"…","build_id":"local"}
+docker compose down
+```
+
+For now the server only provides health and version endpoints. MCP and REST search arrive in milestone M4 ([plan](docs/10-implementation-plan.md)).
+
 ## Where to start
 
 | You want to… | Read |

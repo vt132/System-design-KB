@@ -24,9 +24,7 @@ def test_cli_version() -> None:
 def test_sqlite_has_fts5() -> None:
     """The index (docs/03 §3.3) needs FTS5 in the stdlib sqlite3 build (task M2-0)."""
     con = sqlite3.connect(":memory:")
-    con.execute(
-        "CREATE VIRTUAL TABLE t USING fts5(body, tokenize='unicode61 remove_diacritics 2')"
-    )
+    con.execute("CREATE VIRTUAL TABLE t USING fts5(body, tokenize='unicode61 remove_diacritics 2')")
     con.execute("INSERT INTO t(body) VALUES ('Thanh toán qua cổng thanh toán')")
     rows = con.execute("SELECT count(*) FROM t WHERE t MATCH 'thanh toan'").fetchone()
     assert rows == (1,)

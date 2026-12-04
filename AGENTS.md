@@ -54,8 +54,11 @@ uv run pytest
 uv run kb --help                              # CLI (validate/build/eval/serve arrive in M2–M4)
 ```
 
-- **Without uv:** `python -m pytest` works in any Python 3.12+ env that has pydantic, pyyaml, typer and pytest (pytest adds `src/` to the path). Lint, type-check and boundary checks then only run in CI.
+- **Without uv (only Docker):** `sh scripts/ci-in-docker.sh` runs exactly the CI checks in a throwaway container. Add `--fix` to apply ruff formatting first. Nothing is installed on the host.
+- **Quick tests without uv:** `python -m pytest` works in any Python 3.12+ env that has pydantic, pyyaml, typer and pytest (pytest adds `src/` to the path).
 - **Render diagrams:** `python docs/diagrams/render.py` (needs Graphviz; see the `render-diagrams` skill).
+- **Local deployment (Docker):** `docker compose up --build -d`, then `curl http://127.0.0.1:8080/healthz`; stop with `docker compose down`. The image is read-only, non-root and bound to localhost (`Dockerfile`, `compose.yaml`).
+- **Regenerate `uv.lock` without installing uv:** see `.agents/memory/learnings.md` (runs uv in a throwaway container). Commit `uv.lock` with any dependency change, because CI uses `uv sync --locked`.
 
 ## Ground rules
 

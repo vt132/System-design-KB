@@ -75,7 +75,7 @@ The SQLite index is **never edited by hand** and is not committed. Builds are re
 | Scheduled ingestion | **GitHub Actions** cron runs `kbingest` and opens a PR with the LLM's changes |
 | Review | PR diffs are the review step; auto-merge policy is open ([07](07-decisions.md)) |
 | Deploy | On merge to main: validate → build index → build image → deploy |
-| Hosting | **Open (Q5).** Requirements: runs a stateless, read-only container; ideally scales to zero; free or near-free at low traffic |
+| Hosting | **Local Docker first** (`compose.yaml`: read-only, non-root, localhost-only). Public hosting is **open (Q5)**. Requirements: runs that same stateless, read-only container; ideally scales to zero; free or near-free at low traffic |
 | Ingestion state | The `kbingest` SQLite state DB is kept as a CI artifact or in a small storage bucket between runs |
 | Secrets | Gemini API key, GitHub token, server API keys in CI secrets |
 
