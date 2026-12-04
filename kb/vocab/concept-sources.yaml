@@ -1,0 +1,98 @@
+# Anchor catalogs for concept grounding (D31, docs/02 §2.9). Concepts must point to items in these catalogs,
+# so the concept pool follows established literature instead of drifting into invented terms.
+#
+# usage:
+#   adaptable  - openly licensed; text may be adapted with attribution (still prefer our own words)
+#   reference  - copyrighted or no-derivatives; we store ONLY the item name + URL (facts), never text
+#   discovery  - link lists; used to find candidate concepts and resources, not as grounding
+# harvest: auto (default; index page parsed for names + URLs) | manual (curated by hand).
+# Licences checked 2026-12-04 (GitHub API / licence files). Changes need maintainer review.
+version: 1
+sources:
+  - id: system-design-primer
+    title: The System Design Primer (Donne Martin)
+    url: https://github.com/donnemartin/system-design-primer
+    license: CC-BY-4.0
+    usage: adaptable
+    covers: [distributed, data, quality-attribute, architecture-style, pattern]
+
+  - id: microservices-io
+    title: Microservice Architecture pattern language (Chris Richardson)
+    url: https://microservices.io/patterns/
+    license: all-rights-reserved
+    usage: reference
+    covers: [pattern, architecture-style]
+
+  - id: patterns-of-distributed-systems
+    title: Patterns of Distributed Systems (Unmesh Joshi, martinfowler.com)
+    url: https://martinfowler.com/articles/patterns-of-distributed-systems/
+    license: all-rights-reserved
+    usage: reference
+    harvest: manual        # index page loads its catalog dynamically; items curated by hand
+    covers: [distributed, data]
+
+  - id: enterprise-integration-patterns
+    title: Enterprise Integration Patterns - messaging patterns (Hohpe & Woolf)
+    url: https://www.enterpriseintegrationpatterns.com/patterns/messaging/
+    license: all-rights-reserved
+    usage: reference
+    covers: [pattern]
+
+  - id: fowler-eaa
+    title: Catalog of Patterns of Enterprise Application Architecture (Martin Fowler)
+    url: https://martinfowler.com/eaaCatalog/
+    license: all-rights-reserved
+    usage: reference
+    harvest: manual        # index page loads its catalog dynamically; items curated by hand
+    covers: [pattern, data]
+
+  - id: azure-cloud-design-patterns
+    title: Cloud design patterns (Azure Architecture Center)
+    url: https://learn.microsoft.com/en-us/azure/architecture/patterns/
+    license: unverified          # Microsoft Learn content licence not confirmed for this section - treat as reference
+    usage: reference
+    covers: [pattern, architecture-style, quality-attribute]
+
+  - id: google-sre-books
+    title: Site Reliability Engineering books (Google, free online)
+    url: https://sre.google/books/
+    license: all-rights-reserved
+    usage: reference
+    covers: [quality-attribute, framework]
+
+  - id: distsys-for-fun-and-profit
+    title: Distributed systems for fun and profit (Mikito Takada)
+    url: https://book.mixu.net/distsys/
+    license: unverified
+    usage: reference
+    covers: [distributed]
+
+  - id: karanpratapsingh-system-design
+    title: System Design course (Karan Pratap Singh)
+    url: https://github.com/karanpratapsingh/system-design
+    license: CC-BY-NC-ND-4.0     # no derivatives: names + links only
+    usage: reference
+    covers: [distributed, data, pattern, architecture-style]
+
+  - id: bytebytego-system-design-101
+    title: System Design 101 (ByteByteGo)
+    url: https://github.com/ByteByteGoHq/system-design-101
+    license: none-found          # no licence file - all rights reserved by default
+    usage: reference
+    covers: [architecture-style, pattern]
+
+  - id: awesome-scalability
+    title: awesome-scalability
+    url: https://github.com/binhnguyennus/awesome-scalability
+    license: MIT
+    usage: discovery
+    covers: []
+
+  - id: awesome-system-design
+    title: awesome-system-design (madd86)
+    url: https://github.com/madd86/awesome-system-design
+    license: CC0-1.0
+    usage: discovery
+    covers: []
+
+# Primary standards also count as grounding (e.g. IETF RFCs, PCI SSC documents) via `grounding: [{standard: ...}]`.

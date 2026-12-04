@@ -1,0 +1,180 @@
+# Taxonomy v1 (D28): where each entry lives. The tree = "what it is" (docs/02 §2.2).
+# Each path is a folder under kb/components/ or kb/concepts/; parents are implied by the path.
+# Changes need maintainer review (CODEOWNERS). Propose new categories in kb/vocab/proposed.yaml.
+version: 1
+
+components:
+  # -------------------------------------------------------------- data
+  - path: data
+    title: Data stores
+    abstract: Systems that persist and query application data.
+  - path: data/relational
+    title: Relational databases
+    abstract: SQL databases with tables, joins and ACID transactions; the default for transactional (OLTP) data.
+  - path: data/kv
+    title: Key-value and in-memory stores
+    abstract: Fast lookups by key, often in memory; used for caching, sessions, counters, rate limits and queues.
+  - path: data/document
+    title: Document databases
+    abstract: Store JSON-like documents with flexible schemas, queried by fields inside the documents.
+  - path: data/wide-column
+    title: Wide-column stores
+    abstract: Partitioned rows with many columns, built for very high write throughput across many nodes.
+  - path: data/search
+    title: Search engines
+    abstract: Inverted-index engines for full-text search, relevance ranking and faceted filtering.
+  - path: data/olap
+    title: Analytical databases
+    abstract: Columnar engines for aggregations over large datasets (OLAP, reporting, product analytics).
+  - path: data/time-series
+    title: Time-series databases
+    abstract: Optimised for timestamped measurements, with retention policies and downsampling.
+  - path: data/vector
+    title: Vector databases
+    abstract: Similarity search over embeddings (nearest-neighbour indexes), used for semantic search and RAG.
+  - path: data/graph
+    title: Graph databases
+    abstract: Nodes and relationships as first-class data, queried by traversals.
+  - path: data/object-storage
+    title: Object storage
+    abstract: Blob storage addressed by key (S3-style) for files, backups and data lakes.
+  - path: data/orm
+    title: ORMs and data-access layers
+    abstract: Component-shaped libraries that define how the application talks to its database (D18).
+
+  # --------------------------------------------------------- messaging
+  - path: messaging
+    title: Messaging
+    abstract: Asynchronous communication between services through messages or events.
+  - path: messaging/broker
+    title: Message brokers
+    abstract: Route messages to queues or subscribers, with acknowledgements; messages are usually removed once consumed.
+  - path: messaging/stream-log
+    title: Event streaming logs
+    abstract: Append-only partitioned logs that retain events so many consumers can read and replay them at their own pace.
+  - path: messaging/task-queue
+    title: Task and job queues
+    abstract: Background-job frameworks with workers, retries and scheduling (component-shaped libraries, D18).
+
+  # ------------------------------------------------------- networking
+  - path: networking
+    title: Networking and edge
+    abstract: How traffic reaches and moves between services.
+  - path: networking/api-gateway
+    title: API gateways
+    abstract: A single entry point for APIs, handling auth, rate limiting, routing and transformation.
+  - path: networking/reverse-proxy
+    title: Reverse proxies and load balancers
+    abstract: Spread traffic across instances, terminate TLS, and route by host or path.
+  - path: networking/service-mesh
+    title: Service meshes
+    abstract: Sidecar or ambient proxies giving service-to-service mTLS, retries and traffic control.
+  - path: networking/cdn
+    title: CDNs and edge networks
+    abstract: Cache and serve content close to users; often include WAF and edge compute.
+  - path: networking/dns
+    title: DNS
+    abstract: Name resolution and DNS-based routing or failover.
+
+  # ---------------------------------------------------------- compute
+  - path: compute
+    title: Compute and orchestration
+    abstract: Where code runs and how work is scheduled.
+  - path: compute/container-orchestration
+    title: Container orchestration
+    abstract: Schedule, scale and heal containerised workloads across a cluster.
+  - path: compute/serverless
+    title: Serverless functions
+    abstract: Run code per request or event without managing servers; pay per use.
+  - path: compute/workflow-engine
+    title: Workflow engines
+    abstract: Durable, retryable multi-step workflows and scheduled pipelines.
+
+  # ----------------------------------------------------- observability
+  - path: observability
+    title: Observability
+    abstract: Understanding a running system through metrics, logs and traces.
+  - path: observability/metrics
+    title: Metrics
+    abstract: Collect, store and alert on numeric time series.
+  - path: observability/logging
+    title: Logging
+    abstract: Collect, index and search application and infrastructure logs.
+  - path: observability/tracing
+    title: Distributed tracing
+    abstract: Follow a request across services to find latency and errors.
+
+  # --------------------------------------------------------- identity
+  - path: identity
+    title: Identity and security
+    abstract: Who users and services are, what they may do, and how secrets are protected.
+  - path: identity/auth
+    title: Authentication and identity providers
+    abstract: Login, SSO, OAuth 2.0 / OpenID Connect, user management.
+  - path: identity/secrets
+    title: Secrets management
+    abstract: Store, rotate and audit credentials, keys and certificates.
+  - path: identity/kyc
+    title: Identity verification (eKYC)
+    abstract: Third-party verification of a person's or business's identity documents.
+
+  # ------------------------------------------------- third-party services
+  - path: payment
+    title: Payments
+    abstract: Accepting and moving money.
+  - path: payment/gateway
+    title: Payment gateways
+    abstract: Accept payments online (cards, bank transfers, QR, wallets) and notify your system of the result.
+  - path: communication
+    title: Communication services
+    abstract: Sending messages to people.
+  - path: communication/email
+    title: Transactional email
+    abstract: Send and track application email (receipts, password resets).
+  - path: communication/sms
+    title: SMS and OTP
+    abstract: Send SMS messages and one-time passcodes.
+  - path: communication/push
+    title: Push notifications
+    abstract: Deliver notifications to mobile and web clients.
+  - path: location
+    title: Location services
+    abstract: Maps and places.
+  - path: location/maps
+    title: Maps and geocoding
+    abstract: Map tiles, geocoding and routing APIs.
+  - path: logistics
+    title: Logistics
+    abstract: Moving physical goods.
+  - path: logistics/shipping
+    title: Shipping and delivery APIs
+    abstract: Create shipments, get rates and track parcels with carriers.
+  - path: compliance
+    title: Compliance services
+    abstract: Services that meet a legal or regulatory obligation.
+  - path: compliance/e-invoice
+    title: Electronic invoicing
+    abstract: Issue legally valid electronic invoices to the tax authority (e.g. Vietnam's e-invoice regime).
+
+concepts:
+  - path: architecture-style
+    title: Architecture styles
+    abstract: How a whole system is structured and how its parts communicate.
+  - path: pattern
+    title: Design patterns
+    abstract: Reusable solutions to recurring problems in distributed and data-intensive systems.
+  - path: distributed
+    title: Distributed-systems principles
+    abstract: The theory and guarantees behind systems that run on many machines.
+  - path: data
+    title: Data management techniques
+    abstract: How data is stored, indexed, replicated, cached and kept correct.
+  - path: quality-attribute
+    title: Quality attributes
+    abstract: Non-functional properties a design is judged by (availability, latency, durability…).
+  - path: framework
+    title: Frameworks and methods
+    abstract: Structured approaches to designing, documenting or operating systems.
+  - path: security
+    title: Security and compliance
+    abstract: Principles and standards for protecting systems and data.

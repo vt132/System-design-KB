@@ -5,7 +5,7 @@
 The consumers are AI agents. They already know how to turn requirements into filters and write an answer. The server's job is **cheap, deterministic, well-described retrieval**. This puts all of the LLM budget into building the KB rather than querying it.
 
 Query understanding that might otherwise need an LLM is **computed ahead of time** at build time:
-- **Aliases** become a synonym dictionary ("pub/sub", "EDA" → `event-driven`).
+- **Aliases** become a synonym dictionary ("EDA" → `event-driven`, "pub/sub" → `pub-sub`).
 - **Keywords and abstracts** are indexed for BM25.
 - **Facets** are normalized against the fixed lists of allowed values.
 

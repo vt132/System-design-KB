@@ -34,6 +34,7 @@
 | D28 | **Categories are defined in a single `kb/vocab/taxonomy.yaml`** (resolves Q12) | One reviewable file for the taxonomy, protected by CODEOWNERS |
 | D29 | **Demand log = structured stdout logs**, pulled daily into the ingest state DB; the exact pull mechanism depends on Q5 (resolves Q13) | Keeps the server stateless and free |
 | D30 | **Content-quality judging is a human audit only** until the budget allows a second model family as judge (resolves Q14) | Keeps the $10/month budget for building the KB |
+| D31 | **Concepts are grounded in anchor catalogs** (`kb/vocab/concept-sources.yaml`): stubs need ≥ 1 grounding reference, cards ≥ 2 from different sources; auto-created concepts must match a catalog item, otherwise maintainer review; catalogs are harvested for names + URLs only, never text (maintainer request, 2026-12-04) | Keeps the shared vocabulary tied to established literature instead of drifting into invented terms ([02 §2.9](02-knowledge-model.md)) |
 
 ## Open questions
 

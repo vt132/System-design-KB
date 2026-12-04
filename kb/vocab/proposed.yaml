@@ -1,0 +1,5 @@
+# Proposals waiting for maintainer review (docs/02 §2.2, docs/04 §4.6). Entries here are NOT valid yet.
+# Agents and the ingestion pipeline append; the maintainer moves approved items into taxonomy.yaml / facets/*.yaml.
+categories: []    # {path, title, abstract, reason, proposed_by}
+facet_values: []  # {category, facet, value, meaning, reason, proposed_by}
+tags: []          # {term, seen_in: [entry ids], count}  → a concept stub is created at ≥ N entries (D24)

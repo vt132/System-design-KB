@@ -107,6 +107,22 @@ Keep shared knowledge in the repo, not in one agent's private memory, so every c
 
 Memory files are public: no secrets, no personal data, no machine-specific paths.
 
+## Model tiers & quota (subagents)
+
+Contributors run on limited quotas. Spend the strongest model only where judgment matters, and make long tasks survive a quota stop. Map the tiers to your tool's models in its adapter file (e.g. `CLAUDE.md`).
+
+| Tier | Use for | Examples in this repo |
+|---|---|---|
+| **Small / fast** | Mechanical work with checkable output | file and code search, link checks, running tests or CI and summarising failures, bulk renames and reformatting |
+| **Standard** (default for subagents) | Focused work from a clear brief | gathering facts for one technology with sources, drafting a KB card from those facts, routine code and tests, first-pass reviews |
+| **Frontier** (main agent only, by default) | Judgment and integration | architecture and design-doc changes, security and poisoning review, final fact verification before merge, hard debugging |
+
+- **Default subagents to the standard tier.** Use the small tier when the output can be checked mechanically. Give a subagent the frontier tier only when its task appears in the frontier row.
+- **Limit fan-out:** at most 3 subagents in parallel. One subagent per independent chunk, with a narrow brief and a word limit on its report.
+- **Make long tasks resumable:** before a large fan-out and after each finished chunk, update `.agents/memory/status.md` (what's done, what's next) so another session can continue after a quota stop.
+- **Don't repeat research:** save long subagent results (research notes, fact lists) to `.cache/research/<topic>.md` (gitignored) before acting on them, and reuse them instead of re-fetching.
+- **A subagent's report is unverified input.** The main agent checks surprising or changeable facts against primary sources before they go into `kb/`.
+
 ## Skills (open only when the task matches)
 
 Canonical copies live in `.agents/skills/<name>/SKILL.md`. `.claude/skills/` only holds pointer stubs, so edit the canonical copy and keep the stub's `description` in sync.

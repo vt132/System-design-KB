@@ -1,0 +1,64 @@
+# Facets for data/* categories. Judge the core product only; mention extensions in the card text.
+
+data/relational:
+  replication:
+    description: Built-in replication modes.
+    multi: true
+    values:
+      async: Replicas apply changes after the primary commits (possible data loss on failover).
+      semi_sync: The primary waits for at least one replica to receive the change before acknowledging.
+      sync: The primary waits for replica(s) to confirm durably before acknowledging.
+      group_consensus: Replication through a consensus protocol (Paxos/Raft-style group).
+  write_scaling:
+    description: How the core product scales writes.
+    multi: true
+    values:
+      single_primary: One node accepts writes; replicas serve reads.
+      multi_primary: Several nodes accept writes, with conflict handling.
+      native_sharding: Built-in partitioning of data across nodes.
+      distributed_sql: Data is transparently distributed with distributed transactions.
+  max_isolation:
+    description: The strongest transaction isolation level supported.
+    multi: false
+    values:
+      read_committed: Read committed.
+      repeatable_read: Repeatable read.
+      snapshot: Snapshot isolation.
+      serializable: Serializable.
+  wire_protocol:
+    description: Client protocol, which decides driver and tool compatibility.
+    multi: false
+    values:
+      postgresql: PostgreSQL wire protocol.
+      mysql: MySQL client/server protocol.
+      other: Its own protocol.
+
+data/kv:
+  data_model:
+    description: What a value can be.
+    multi: false
+    values:
+      opaque_kv: Values are opaque strings or bytes.
+      data_structures: Server-side data structures (lists, sets, hashes, streams…) with atomic operations.
+  persistence:
+    description: How data survives a restart.
+    multi: true
+    values:
+      none: Memory only.
+      snapshot: Periodic point-in-time snapshots to disk.
+      append_only_log: Every write is logged to disk (replayed on restart).
+  clustering:
+    description: Built-in topologies.
+    multi: true
+    values:
+      single_node: One server.
+      primary_replica: Replicas copy a primary (read scaling, failover).
+      sharded_cluster: Keys are partitioned across several primaries.
+  protocol:
+    description: Client protocol(s).
+    multi: true
+    values:
+      resp: Redis serialization protocol (Redis-compatible clients).
+      memcached: Memcached protocol.
+      http: HTTP API.
+      other: Its own protocol.

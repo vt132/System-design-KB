@@ -18,6 +18,15 @@ Non-obvious gotchas that cost someone time, and how to fix them. Append one date
 - 2026-12-04 · ci · `pytest.importorskip(...)` before imports doesn't trigger E402 in ruff, so `# noqa: E402` there causes RUF100 (unused noqa) → leave it out.
 - 2026-12-04 · docker · Runtime and builder stages must use the same Python base image: the venv copied from the builder points at `/usr/local/bin/python3.12`.
 
+## KB content & sources
+- 2026-12-04 · links · dev.mysql.com and www.mysql.com return 403 to automated clients. Don't evade it (e.g. by faking a browser User-Agent) → the link monitor (docs/08 L9) must treat known bot-blocking domains as "unverifiable", not "broken".
+- 2026-12-04 · links · Python `urllib` in the maintainer's conda env fails TLS to github.com (URLError) while `curl` works → don't trust a single client's link failures; re-check with another client before flagging a link as broken.
+- 2026-12-04 · research · Several 2025–2026 changes would have been wrong if written from memory: Redpanda went binary-only with a 50-core cap (26.3.1); Redis added AGPLv3 (8.0); MySQL 8.0 reached EOL and versioning moved to calendar versions (26.x); Stripe isn't available to Vietnam-registered businesses → always research changeable facts from primary sources, as the `write-kb-entry` skill says.
+- 2026-12-04 · vocab · Aliases must be unique across concepts: "pub/sub" belongs to `pub-sub`, not `event-driven`.
+- 2026-12-04 · grounding · Some catalog index pages load their item lists dynamically (Patterns of Distributed Systems, Fowler EAA), so a static HTML harvester finds 0 items → mark them `harvest: manual` in `concept-sources.yaml`.
+- 2026-12-04 · grounding · Loose fuzzy matching (rapidfuzz `token_set_ratio`) produced false matches (`acid-transactions`→"Database", `dead-letter-queue`→"Message") → use strict matching and require a human to confirm anything that isn't an exact name or alias match.
+- 2026-12-04 · ci · `curl --retry-connrefused` doesn't retry "connection reset by peer" (exit 56), which Docker's port proxy returns while the app is still starting → use `--retry-all-errors` in smoke tests.
+
 ## Agent tooling
 - 2026-12-04 · agents · Claude Code reads `AGENTS.md` natively only when no `CLAUDE.md` exists → our `CLAUDE.md` imports it with `@AGENTS.md`. Avoid symlinks: Windows contributors often have them disabled.
 - 2026-12-04 · agents · Grok Build reads `AGENTS.md` and `CLAUDE.md` but not `GROK.md`; Cursor ignores plain `.md` files in `.cursor/rules/` → keep shared rules in `AGENTS.md`, not in tool rule folders.

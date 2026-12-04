@@ -21,6 +21,8 @@ Everything downstream classifies *into* the taxonomy, so it must exist first. On
 
 `scope.md` (see [01](01-vision-and-scope.md)) is written in this phase. Every triage prompt includes it.
 
+**Concept seeding is anchored (D31):** a deterministic harvester reads the index pages of the anchor catalogs in `kb/vocab/concept-sources.yaml` and collects item names and URLs (never their text). Seed concepts are taken from items that appear in **≥ 2 catalogs**, which is a cheap signal that a term is established rather than one author's coinage.
+
 ## 4.2 Phase 1: Collecting candidates (deterministic, $0)
 
 Prefer **structured registries and APIs over scraping pages**:
@@ -83,6 +85,7 @@ The budget split is a starting point, to be tuned with real data.
 - **Adaptive intervals:** no change → double the interval (up to 90 days); change → reset to the minimum.
 - Archived repo or no commits in 18 months → `maintenance: inactive`, deterministically, with no LLM call.
 - License change → high-priority re-card.
+- **Catalog watcher:** re-harvest the anchor catalogs' index pages monthly. A renamed, moved or removed item flags the concepts grounded on it.
 
 ### Demand log (the strongest signal once the KB is live)
 - Zero-result searches and unresolved `kb_tag` terms → discovery tasks.
@@ -91,12 +94,14 @@ The budget split is a starting point, to be tuned with real data.
 ### Gap analyzer (growth driven by the KB's structure)
 - Categories with fewer than *k* entries, or with no self-hosted / no SaaS option.
 - Concepts with no linked components.
+- **Grounding gaps:** anchor-catalog items with no matching concept (candidates for new concepts), and concepts with no grounding (flagged for review).
 - Products named in an `Alternatives` section that don't exist in the KB.
 - Each gap becomes a targeted query ("open-source alternatives to X", "managed X in region Y").
 
 ### Concept growth
 - When card workers propose tags that don't exist, the proposals go into a counter in `vocab/proposed.yaml`.
-- A term proposed by **≥ N different entries** automatically becomes a concept stub. Below that threshold it is treated as noise.
+- A term proposed by **≥ N different entries** becomes a concept stub automatically **only if it matches an anchor-catalog item** (exact or fuzzy match on the name or an alias). Grounding is attached automatically ([02 §2.9](02-knowledge-model.md)).
+- A frequent term that matches **no** catalog goes to maintainer review instead. That is where invented or vendor-marketing terms would otherwise get in. Below the threshold, a term is treated as noise.
 
 ## 4.7 Orchestration model
 
