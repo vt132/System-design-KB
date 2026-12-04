@@ -61,7 +61,8 @@ jobs:
         run: |
           docker run -d --name kb --read-only --tmpfs /tmp --cap-drop ALL \
             --security-opt no-new-privileges:true -p 127.0.0.1:8080:8080 system-design-kb:ci
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
+          # --retry-all-errors: Docker's port proxy may accept then reset connections until uvicorn listens.
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/healthz
           curl -fsS http://127.0.0.1:8080/version | grep -q '"build_id":"${{ github.sha }}"'
 
       - name: Container logs

@@ -1,0 +1,12 @@
+# Maintainer review for everything; the explicit lines document what must never change without it
+# (docs/06 §6.6, docs/08 §8.3 L6: taxonomy, vocab, scope, decisions, agent rules, CI).
+*                         @vt132
+
+/scope.md                 @vt132
+/kb/vocab/                @vt132
+/docs/07-decisions.md     @vt132
+/AGENTS.md                @vt132
+/CLAUDE.md                @vt132
+/.agents/skills/          @vt132
+/.claude/                 @vt132
+/.github/                 @vt132

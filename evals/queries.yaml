@@ -1,0 +1,79 @@
+# Golden queries for retrieval evals (docs/09 §9.3, D26). A query passes when any expected id is in the top 5.
+# split: dev = may be used while tuning ranking; holdout = reported only, never used for tuning.
+# type: keyword | alias | constraint | scenario. Constraint queries carry the filters an agent would pass.
+version: 1
+queries:
+  # ------------------------------------------------------------------ keyword
+  - {id: q-kw-pg-wraparound, type: keyword, split: dev, query: "postgres vacuum transaction id wraparound", expect_any_of: [postgres]}
+  - {id: q-kw-kafka-rebalance, type: keyword, split: dev, query: "kafka consumer group rebalance partitions", expect_any_of: [kafka]}
+  - {id: q-kw-rabbit-quorum, type: keyword, split: holdout, query: "quorum queues raft broker", expect_any_of: [rabbitmq]}
+  - {id: q-kw-redis-eviction, type: keyword, split: dev, query: "maxmemory eviction policy noeviction", expect_any_of: [redis, valkey]}
+  - {id: q-kw-valkey-fork, type: keyword, split: dev, query: "linux foundation fork of redis", expect_any_of: [valkey]}
+  - {id: q-kw-stripe-idem, type: keyword, split: holdout, query: "Idempotency-Key header payment API", expect_any_of: [stripe, idempotency]}
+  - {id: q-kw-mysql-gr, type: keyword, split: dev, query: "group replication paxos multi-primary", expect_any_of: [mysql]}
+  - {id: q-kw-vietqr, type: keyword, split: dev, query: "VietQR bank transfer webhook", expect_any_of: [sepay]}
+  - {id: q-kw-compaction, type: keyword, split: holdout, query: "keep latest value per key in a log", expect_any_of: [log-compaction, kafka]}
+
+  # -------------------------------------------------------------------- alias
+  - {id: q-al-eda, type: alias, split: dev, query: "EDA", expect_any_of: [event-driven]}
+  - {id: q-al-pubsub, type: alias, split: dev, query: "pub/sub", expect_any_of: [pub-sub]}
+  - {id: q-al-cdc, type: alias, split: dev, query: "CDC", expect_any_of: [change-data-capture]}
+  - {id: q-al-dlq, type: alias, split: holdout, query: "DLQ", expect_any_of: [dead-letter-queue]}
+  - {id: q-al-sharding, type: alias, split: dev, query: "sharding", expect_any_of: [partitioning]}
+  - {id: q-al-raft, type: alias, split: dev, query: "Raft", expect_any_of: [consensus]}
+  - {id: q-al-eos, type: alias, split: holdout, query: "exactly-once", expect_any_of: [delivery-semantics]}
+  - {id: q-al-pci, type: alias, split: dev, query: "PCI DSS", expect_any_of: [pci-dss]}
+  - {id: q-al-workqueue, type: alias, split: dev, query: "work queue", expect_any_of: [competing-consumers]}
+  - {id: q-al-jetstream, type: alias, split: holdout, query: "JetStream", expect_any_of: [nats]}
+  - {id: q-al-typo-idem, type: alias, split: dev, query: "idempotancy", expect_any_of: [idempotency]}
+
+  # --------------------------------------------------------------- constraint
+  - id: q-cn-broker-rpc-managed
+    type: constraint
+    split: dev
+    query: "managed message broker with request-reply"
+    filters: {category: messaging/broker, facets: {routing: [request_reply], delivery_model: [managed]}}
+    expect_any_of: [rabbitmq, nats]
+  - id: q-cn-oss-log-tiered
+    type: constraint
+    split: dev
+    query: "open-source event log with tiered storage"
+    filters: {category: messaging/stream-log, facets: {license_class: [open_source], retention: [tiered_storage]}}
+    expect_any_of: [kafka]
+    expect_none_of: [redpanda]
+  - id: q-cn-bsd-kv
+    type: constraint
+    split: holdout
+    query: "BSD-licensed Redis-compatible in-memory store"
+    filters: {category: data/kv, facets: {license: [BSD-3-Clause], protocol: [resp]}}
+    expect_any_of: [valkey]
+    expect_none_of: [redis]
+  - id: q-cn-multi-primary-sql
+    type: constraint
+    split: dev
+    query: "relational database with built-in multi-primary replication"
+    filters: {category: data/relational, facets: {write_scaling: [multi_primary]}}
+    expect_any_of: [mysql]
+    expect_none_of: [postgres]
+  - id: q-cn-vn-payment
+    type: constraint
+    split: dev
+    query: "payment gateway available to Vietnamese businesses"
+    filters: {category: payment/gateway, facets: {regions: [VN]}}
+    expect_any_of: [sepay]
+    expect_none_of: [stripe]
+  - id: q-cn-mqtt-replay
+    type: constraint
+    split: holdout
+    query: "broker with MQTT support and message replay"
+    filters: {category: messaging, facets: {protocols: [mqtt], replay: supported}}
+    expect_any_of: [rabbitmq, nats]
+
+  # ----------------------------------------------------------------- scenario
+  - {id: q-sc-reliable-events, type: scenario, split: dev, query: "how do I publish events reliably after writing to the database", expect_any_of: [outbox, change-data-capture]}
+  - {id: q-sc-vn-ecommerce, type: scenario, split: dev, query: "accept online payments for an e-commerce shop in Vietnam", expect_any_of: [sepay]}
+  - {id: q-sc-cache-latency, type: scenario, split: dev, query: "cache database query results to reduce latency", expect_any_of: [redis, valkey, cache-aside]}
+  - {id: q-sc-bg-jobs, type: scenario, split: holdout, query: "process background jobs with retries across many workers", expect_any_of: [rabbitmq, competing-consumers]}
+  - {id: q-sc-dup-webhooks, type: scenario, split: dev, query: "handle duplicate webhook deliveries from a payment provider", expect_any_of: [idempotency, webhooks]}
+  - {id: q-sc-lighter-kafka, type: scenario, split: dev, query: "Kafka-compatible streaming without the JVM", expect_any_of: [redpanda]}
+  - {id: q-sc-distributed-tx, type: scenario, split: holdout, query: "keep data consistent across microservices without distributed transactions", expect_any_of: [saga, outbox]}

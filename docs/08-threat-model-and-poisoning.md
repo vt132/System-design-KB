@@ -45,6 +45,7 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
 - **High-impact facts need agreement from structured sources**: license from the GitHub API / SPDX field, version from the releases API, maintenance from commit and archive status. The LLM's version must match the deterministic one, otherwise the change goes to quarantine.
 - **Primary sources first.** Secondary sources (blogs, articles) may only add to *Operational gotchas* or *Learn more*, need ≥ 2 independent domains, and are marked lower confidence.
 - **Never use the KB itself** or known mirrors and content farms as a source (domain denylist). This breaks the citation-laundering loop (T9).
+- **Concepts are grounded in anchor catalogs** (02 §2.9). New concept terms that match no established catalog need a human decision, which stops invented terms or vendor jargon from entering the shared vocabulary (T1, T9).
 
 ### L4: Pin identity and detect anomalies
 - **Pinned identity**: canonical repo URL, homepage domain and package names are recorded when the entry is created. **Any change to identity fields always needs human review** (T4).

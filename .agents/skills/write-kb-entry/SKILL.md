@@ -10,6 +10,7 @@ Specs: `docs/02-knowledge-model.md` (templates, levels, validation), `docs/06-li
 ## 1. Check before writing
 - Search `kb/` for the id and its aliases. **Don't create duplicates.** Extend the existing entry instead.
 - It must be within `scope.md` and meet the inclusion policy (`docs/06` §6.4). If unsure, ask the maintainer.
+- **Concepts must be grounded (D31):** find the term in the anchor catalogs (`kb/vocab/concept-sources.yaml`) and add `grounding` entries (source id, item name, URL): ≥ 1 for a stub, ≥ 2 from different sources for a card. If no catalog has it, ask the maintainer before creating it.
 - Pick the category from the existing taxonomy. **Don't invent categories, tags or facet values.** Propose them in `kb/vocab/proposed.yaml` and ask.
 
 ## 2. Gather facts from primary sources

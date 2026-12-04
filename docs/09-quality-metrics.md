@@ -46,6 +46,7 @@ The five numbers that summarize KB health. They are tracked over time and shown 
 - Reference-list coverage per category (`evals/reference/*.yaml`).
 - % of categories with ≥ k cards, and with both self-hosted and SaaS options where both exist.
 - Level distribution (stub / card / curated) and promotion rate.
+- **Concept grounding:** % of concepts that meet the grounding rule (02 §2.9), and coverage of each anchor catalog (% of its items that have a matching concept).
 - Graph health:
   - orphan concepts (no linked components);
   - components with no alternatives;
@@ -89,7 +90,7 @@ evals/
 - id: q-alias-pubsub
   type: alias
   query: "pub/sub"
-  expect_tag: event-driven
+  expect_any_of: [pub-sub]
   split: holdout
 ```
 

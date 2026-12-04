@@ -42,7 +42,8 @@ kb/
     distributed/            cap.md  idempotency.md  consensus.md
     framework/              ddd.md  c4-model.md  twelve-factor.md
   vocab/
-    facets/<category>.yaml  # allowed facet keys and values for each category
+    taxonomy.yaml           # every category path, with title + abstract (D28)
+    facets/<domain>.yaml    # allowed facet keys/values per category path; children inherit parents' facets; "*" = all components
     proposed.yaml           # vocab/tag/category proposals waiting for approval
 ```
 
@@ -63,7 +64,7 @@ Rules:
 | Example | `[event-driven, log-compaction, consensus/raft]` | `delivery: [at_least_once, exactly_once]` |
 
 Shared facets (all categories): `delivery_model`, `license`, `maintenance`, `regions` (mainly for SaaS).
-Category facets are defined in `vocab/facets/<category>.yaml`, e.g. `messaging/*`: `delivery`, `ordering`, `persistence`. `payment/gateway`: `payment_methods`, `settlement_currencies`, `pricing_model`.
+Category facets are defined in `vocab/facets/<domain>.yaml`, keyed by category path. A category inherits the facets of its ancestors, and `"*"` (in `_shared.yaml`) applies to every component. Examples: `messaging` defines `delivery`, `ordering`, `persistence`, `replay`, `protocols` for all messaging categories; `messaging/stream-log` adds `retention` and `coordination`; `payment/gateway` defines `payment_methods`, `integration`, `pricing_model`, `features`. Each facet declares `multi: true|false`: multi facets take a list, single facets a scalar.
 
 ## 2.4 Depth levels
 
@@ -131,8 +132,8 @@ kind: concept
 concept_type: architecture-style  # principle | pattern | technique | architecture-style | framework | quality-attribute
 level: card
 abstract: "Components communicate by emitting and reacting to events rather than direct calls."
-aliases: [EDA, event-driven architecture, pub/sub architecture]
-parent: architecture-style
+aliases: [EDA, event-driven architecture]   # aliases are unique across all concepts
+category: architecture-style                # folder under kb/concepts/, like components
 related:
   requires: [idempotency, eventual-consistency]
   often-with: [outbox, saga, cqrs]
@@ -163,3 +164,29 @@ Concepts point to the best existing learning resources rather than trying to rep
 - Every `[[link]]` and `alternatives` id exists.
 - Required sections are present for the entry's level. Section word budgets are respected.
 - `as_of` is present on changeable facts.
+
+## 2.9 Concept grounding (D31)
+
+Concepts are the shared vocabulary that every tag resolves to, so the pool must not drift into invented or idiosyncratic terms. **Every concept is grounded in established literature:**
+
+- `kb/vocab/concept-sources.yaml` lists **anchor catalogs**: free, well-known references such as the System Design Primer, the microservices.io pattern language, Patterns of Distributed Systems, Enterprise Integration Patterns, Fowler's EAA catalog, Azure cloud design patterns and the Google SRE books. Each has a licence and a usage mode:
+  - `adaptable`: openly licensed text;
+  - `reference`: we store only the item name and URL, never text;
+  - `discovery`: link lists used only to find candidates.
+- Each concept lists where it appears:
+  ```yaml
+  grounding:
+    - {source: microservices-io, item: "Transactional outbox", url: https://microservices.io/patterns/data/transactional-outbox.html}
+    - {standard: "RFC 9110 §9.2.2", url: https://datatracker.ietf.org/doc/html/rfc9110#section-9.2.2}
+  ```
+- A grounding entry is one of three kinds:
+  - `source`: an item in an anchor catalog;
+  - `standard`: a primary standard, e.g. an IETF RFC or a PCI SSC document;
+  - `ref`: a primary practitioner source, e.g. the canonical implementation's docs.
+- **Rules** (enforced by the validator):
+  - every concept needs **≥ 1 `source` or `standard`**: this is what anchors it to established literature;
+  - a `card` also needs **≥ 2 entries from different publishers** (a `ref` can be the second).
+  - A concept without grounding is allowed only with maintainer approval and is marked `grounded: false`. Typical cases: business or regional concepts such as payment reconciliation.
+- Each grounding item's name is added to the concept's aliases when it isn't one already, so retrieval learns the literature's names.
+- Concept categories (taxonomy) are checked against the sections of the anchor catalogs that cover them (`covers`).
+

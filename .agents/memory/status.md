@@ -3,7 +3,7 @@
 _Last updated: 2026-12-04. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0 Foundation done; local Docker deployment running (walking skeleton).** Spec in `docs/01–09`; plan in `docs/10-implementation-plan.md` (MVP = M0–M4 at $0 LLM spend). Repo: github.com/vt132/System-design-KB (`main`).
+**M0 done; M1 done** (scope, taxonomy, facets, 13 cards and 28 grounded concepts approved, `reviewed: true`). Next: M2 `kbcore`. Local Docker skeleton running. Spec in `docs/01–09`; plan in `docs/10-implementation-plan.md` (MVP = M0–M4 at $0 LLM spend). Repo: github.com/vt132/System-design-KB (`main`).
 
 ## Done
 - Design docs 01–10; decision log D1–D30. All questions resolved except **Q5 (public hosting)**.
@@ -13,18 +13,20 @@ _Last updated: 2026-12-04. Keep this under ~60 lines. Replace stale lines; don't
 - **`uv.lock`** committed-ready (81 packages, uv 0.13.12, generated in a container). CI now uses `uv sync --locked --extra server`.
 - **Local deployment (M4-5 done early as a skeleton):** `Dockerfile` (multi-stage, uv, non-root, healthcheck), `compose.yaml` (read-only, no capabilities, localhost:8080), allowlist `.dockerignore`. `kb serve` + `kbserver.app` provide `/healthz`, `/version`, `/openapi.json`. Verified locally. CI job `docker` builds and smoke-tests the image.
 - **M2-0 (partial):** FTS5 + `unicode61 remove_diacritics 2` works on Windows Python 3.12.
-- Tests: 9 pass locally (smoke + server).
+- Tests: 9 pass locally (smoke + server); `scripts/ci-in-docker.sh` passes every CI check.
+- **M1 (draft, `reviewed: false`):** `scope.md`; `kb/vocab/taxonomy.yaml`; facet vocab (`_shared`, `data`, `messaging`, `payment`); `kb/vocab/proposed.yaml`; 27 concept stubs + 3 concept cards (event-driven, outbox, idempotency); 10 component cards (postgres, mysql, redis, valkey, kafka, redpanda, rabbitmq, nats, stripe, sepay); `evals/queries.yaml` (33 queries, 10 holdout). Prototype validator passes; 172/188 source URLs confirmed (mysql.com blocks automated checks).
 
 ## Open / blocked
+- **CI fix not pushed:** the docker smoke test failed on GitHub (curl exit 56: connection reset during startup). Fixed in `ci.yml` with `--retry-all-errors`; push it, then `@dependabot rebase` PRs #1 and #2.
+- `gh` is installed and logged in (vt132). In Git Bash call it as `"/c/Program Files/GitHub CLI/gh.exe"` until the shell PATH picks it up.
 - **Q5 public hosting:** undecided; local Docker for now.
-- **CI:** the first push failed on `ruff format` only (and the Dependabot PRs #1 and #2 failed for the same reason). Fixed locally; all checks pass in `scripts/ci-in-docker.sh`. The `docker` CI job is still unverified on GitHub. After pushing, ask Dependabot to rebase PRs #1 and #2 (`@dependabot rebase`).
-- **CODEOWNERS:** needs the maintainer's GitHub handle (`vt132`?). Confirm before adding.
+- **CODEOWNERS:** maintainer handle is `vt132` (from gh); add `.github/CODEOWNERS` once confirmed.
 - Pin workflow actions to commit SHAs (dependabot will then keep them updated).
 
 ## Next steps (task IDs from docs/10)
-1. Commit + push this change; fix anything the first CI run flags.
-2. **M1-1 → M1-3** (needs the maintainer): `scope.md`, `kb/vocab/taxonomy.yaml`, facet vocab for ~5 categories.
-3. **M2-1 → M2-3:** Pydantic models, vocab loader, KB loader (frontmatter via PyYAML). Then M2-6 bakes `kb.sqlite` into the image (see the Dockerfile `M2:` comment).
+1. Commit + push; fix anything CI flags; `@dependabot rebase` on PRs #1 and #2.
+2. **Maintainer:** decide on the 2 ungrounded concepts (`reconciliation`, `log-compaction`): approve as `grounded: false`, find grounding, or remove.
+3. **M2-1 → M2-3:** Pydantic models, vocab loader, KB loader (frontmatter via PyYAML). Port the prototype checks (`docs/02` §2.8) into `kbcore/validate`. Cards also use `status.released` and `status.latest_lts`, so add them to the model. Then M2-6 bakes `kb.sqlite` into the image (see the Dockerfile `M2:` comment).
 
 ## In progress
 - Nothing.

@@ -20,7 +20,7 @@ pyproject.toml            # project "system-design-kb"; extras: [server], [inges
 src/
   kbcore/                 # deps: pydantic, pyyaml, markdown-it-py, rapidfuzz, typer (frontmatter parsed with pyyaml; no extra dep)
     models.py             # Component, Concept, Level, Kind, ConceptType, Links, Status, Source
-    vocab.py              # taxonomy.yaml + facets/<category>.yaml loading
+    vocab.py              # taxonomy.yaml + facets/<domain>.yaml loading (path-keyed, inherited)
     loader.py             # walk kb/, parse frontmatter, split H2 sections
     validate/             # rules.py (02 §2.8), serve_safe.py (08 L5), report.py
     index/                # schema.sql, build.py (kb.sqlite), build_id.py
@@ -70,6 +70,15 @@ Repo, tooling and CI. Exit: CI is green on an empty skeleton.
 ### M1: Content seed (runs alongside M2)
 Taxonomy v1 and the hand-written quality bar. Exit: about 10 `card` entries plus the concepts they tag, all hand-checked.
 
+**Status (2026-12-04): done, except 2 concepts awaiting a grounding decision.** The maintainer approved the 13 cards and all 28 grounded concepts (`reviewed: true`).
+- `scope.md`, `kb/vocab/taxonomy.yaml` (48 component + 7 concept categories), facet vocab for data, messaging and payment, and 27 concept stubs.
+- 10 component cards and 3 concept cards, built from source-checked research (every changeable fact has a source URL and `as_of`).
+- 33 golden queries.
+- Checks run: a prototype of the M2 validator passes (tags, facets, links, sections, word budgets, no URLs or HTML in bodies), and 172 of 188 source URLs were confirmed. The other 16 are on mysql.com, which blocks automated checkers.
+- Cards stay `reviewed: false` until the maintainer reviews them.
+- **Maintainer review:** `scope.md`, taxonomy and facet vocab approved on 2026-12-04.
+- **M1-8 done:** grounding added for all 30 concepts from 6 anchor catalogs and standards; 28 pass the rule; `reconciliation` and `log-compaction` are `grounded: false` and wait for approval. A prototype catalog harvester read 4 of the 6 catalogs automatically; the other 2 load their index dynamically (`harvest: manual`).
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M1-1 | `scope.md` with positive and negative examples (component-shaped libraries only, D18) | M0-1 | S | Maintainer approved |
@@ -78,6 +87,7 @@ Taxonomy v1 and the hand-written quality bar. Exit: about 10 `card` entries plus
 | M1-4 | Concept seed: ~25 concept stubs (enough for every seed tag to resolve) | M1-2 | M | Each has id, aliases, abstract, parent |
 | M1-5 | 10 seed component `card`s: Postgres, MySQL, Redis, Valkey, Kafka, Redpanda, RabbitMQ, NATS, Stripe, SePay | M1-3, M1-4 | L | `write-kb-entry` checklist passed; sources and `as_of` present |
 | M1-6 | 3 seed concept `card`s: event-driven, outbox, idempotency | M1-4 | M | Same as above |
+| M1-8 | Ground the seed concepts (D31): add `grounding` with catalog items + URLs to all 30 concepts; mark the ungrounded ones `grounded: false` for review | M1-4 | M | Every card has ≥ 2 sources, every stub ≥ 1, or is explicitly approved |
 | M1-7 | `evals/queries.yaml`: ~30 golden queries over the seed (all four query types, dev/holdout split), growing to ~50 (D26) | M1-5 | S | Every expected id exists |
 
 ### M2: `kbcore`: models, validation, index
@@ -90,6 +100,7 @@ Exit: `kb validate` and `kb build` work on `kb/` and on the test fixtures, and b
 | M2-2 | `vocab.py`: load the taxonomy and facet vocab; resolve aliases | M2-1 | S | Unknown category or facet value raises an error |
 | M2-3 | `loader.py`: walk `kb/`, parse frontmatter, split H2 sections, collect `[[wikilinks]]` | M2-1 | M | Fixture KB loads; section names match the templates |
 | M2-4 | Validation rules from 02 §2.8: unique ids, path = category, tags resolve, facets allowed, links exist, required sections per level, word budgets, `as_of` present | M2-2, M2-3 | M | One failing fixture per rule; error messages give file and line |
+| M2-4b | Grounding rule (02 §2.9): grounding sources exist in `concept-sources.yaml`; ≥ 1 for stubs, ≥ 2 distinct for cards, unless `grounded: false` | M2-4 | S | Failing fixtures |
 | M2-5 | Serve-safe linter (08 L5): no body URLs or HTML, no hidden or bidi characters, no agent-directed instructions, marketing lexicon | M2-3 | M | Adversarial fixtures are rejected |
 | M2-6 | Index builder: `schema.sql` (03 §3.3), FTS5 with column weights, aliases, facets, edges, sections; schema version | M2-4, M2-0 | M | Build succeeds; same input gives the same `build_id` |
 | M2-7 | Generators: `_index.md` per tree node (keeps the hand-written intro block), `llms.txt` | M2-6 | M | Snapshot tests |
@@ -131,6 +142,7 @@ Exit: real candidate counts per category from the free sources, at $0.
 | M5-2 | Fetcher: httpx, ETag/conditional requests, per-host rate limits, robots.txt, generic user agent | M5-1 | M | Tests with recorded HTTP (respx) |
 | M5-3 | Sanitizer (08 L1): plain text, strips hidden content, flags injection phrases | M5-2 | M | Adversarial fixtures |
 | M5-4 | Harvesters: CNCF landscape, Wikidata SPARQL, GitHub GraphQL, awesome-selfhosted-data | M5-2 | L | Each produces normalized candidates |
+| M5-4b | Anchor-catalog harvester (names + URLs from `concept-sources.yaml` index pages), grounding-gap report, monthly catalog watcher (D31) | M5-2 | M | Coverage report per catalog |
 | M5-5 | Duplicate removal (canonical key) + importance score (04 §4.3) | M5-4 | M | Merge tests |
 | M5-6 | `kb ingest report`: candidate counts and score distribution per category | M5-5 | S | Report produced from real data |
 

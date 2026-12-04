@@ -1,0 +1,42 @@
+# Facets for payment/* categories.
+
+payment/gateway:
+  payment_methods:
+    description: Ways customers can pay.
+    multi: true
+    values:
+      cards: Debit/credit cards.
+      bank_transfer: Bank transfers to an account or virtual account.
+      qr_bank_transfer: Bank transfer started by scanning a QR code (e.g. VietQR).
+      ewallet: E-wallets (e.g. MoMo, ZaloPay, PayPal).
+      mobile_wallet: Device wallets (Apple Pay, Google Pay).
+      bnpl: Buy now, pay later.
+      direct_debit: Pull payments from a bank account with a mandate.
+  integration:
+    description: How you integrate it.
+    multi: true
+    values:
+      hosted_checkout: A provider-hosted payment page you redirect to.
+      embedded_ui: Provider UI components embedded in your page or app.
+      payment_links: Shareable payment links, no code needed.
+      rest_api: Server-side REST API.
+      webhooks: Event notifications pushed to your server.
+      sdk: Official client or server SDKs.
+  pricing_model:
+    description: How you are charged (exact prices go in the card with an as_of date).
+    multi: true
+    values:
+      percent_per_transaction: A percentage of each payment.
+      fixed_per_transaction: A fixed fee per payment.
+      subscription: A recurring plan fee.
+      free_tier: A free plan or free usage allowance.
+  features:
+    description: Notable built-in capabilities.
+    multi: true
+    values:
+      subscriptions: Recurring billing.
+      payouts: Sending money out to third parties.
+      marketplace: Split payments between platform and sellers.
+      invoicing: Issuing payment invoices.
+      refunds: Refunds through the API.
+      fraud_detection: Built-in fraud screening.

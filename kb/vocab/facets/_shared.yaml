@@ -1,0 +1,59 @@
+# Facets for EVERY component (docs/02 §2.3). Category files add more; children inherit parents' facets.
+# Format: <category path or "*"> → <facet> → {description, multi, values: {value: meaning}}.
+# Only listed values are valid. Propose new values in kb/vocab/proposed.yaml (maintainer review).
+
+"*":
+  delivery_model:
+    description: How you can get and run it.
+    multi: true
+    values:
+      self_hosted: You run it on your own infrastructure.
+      managed: A provider operates it for you (cloud service or the vendor's hosted offering of the same engine).
+      saas: Only available as a hosted service or API; you cannot run it yourself.
+
+  license:
+    description: License(s) of the core product, as SPDX ids (LicenseRef-* when SPDX has none).
+    multi: true
+    values:
+      Apache-2.0: Apache License 2.0
+      MIT: MIT License
+      BSD-2-Clause: BSD 2-Clause
+      BSD-3-Clause: BSD 3-Clause
+      PostgreSQL: PostgreSQL License
+      MPL-2.0: Mozilla Public License 2.0
+      EPL-2.0: Eclipse Public License 2.0
+      LGPL-2.1-only: GNU LGPL v2.1 only
+      GPL-2.0-only: GNU GPL v2.0 only
+      GPL-3.0-only: GNU GPL v3.0 only
+      AGPL-3.0-only: GNU AGPL v3.0 only
+      BUSL-1.1: Business Source License 1.1 (source-available; converts to open source after a change date)
+      SSPL-1.0: Server Side Public License v1 (source-available)
+      Elastic-2.0: Elastic License 2.0 (source-available)
+      LicenseRef-RSALv2: Redis Source Available License v2
+      LicenseRef-Redpanda-Community-Edition: Redpanda Community Edition License (binary-only, internal use, 50-core cap; from Redpanda 26.3.1)
+      proprietary: Closed source / commercial terms of service
+
+  license_class:
+    description: Coarse licence category, for filters like "open source only".
+    multi: true
+    values:
+      open_source: At least one available licence is OSI-approved.
+      source_available: Source is readable, but the licence restricts use (e.g. BUSL, SSPL, RSAL, ELv2).
+      proprietary: No source available.
+
+  maintenance:
+    description: Upstream activity. Set by code from release and repo signals (docs/04 §4.6).
+    multi: false
+    values:
+      active: Regular releases or commits within the last 6 months.
+      maintenance_only: Security and bug fixes only; no new features.
+      inactive: No release or commit in 18 months.
+      deprecated: The maintainers recommend migrating away.
+      archived: Repository archived or product discontinued.
+
+  regions:
+    description: Where businesses can sign up for and use the service (mainly for SaaS). "global" = broadly available.
+    multi: true
+    values:
+      global: Available in many countries across several continents (always check the provider's country list).
+      VN: Vietnam.

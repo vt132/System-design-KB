@@ -230,7 +230,7 @@ def knowledge_model() -> graphviz.Digraph:
     with g.subgraph(name="cluster_concepts") as cc:
         style_cluster(cc, "Concepts", "= the keyword / tag pool")
         groups = {
-            "architecture-style": [("event-driven", "event-driven", "aliases: EDA, pub/sub architecture"),
+            "architecture-style": [("event-driven", "event-driven", "aliases: EDA, event-driven architecture"),
                                    ("request-response", "request-response", "")],
             "pattern": [("outbox", "outbox", ""), ("saga", "saga", ""), ("webhooks", "webhooks", "")],
             "distributed": [("idempotency", "idempotency", ""),

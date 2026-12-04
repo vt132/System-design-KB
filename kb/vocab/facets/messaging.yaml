@@ -1,0 +1,68 @@
+# Facets for messaging/* categories. "messaging" facets are inherited by every messaging/* category.
+
+messaging:
+  delivery:
+    description: Delivery guarantees the product can provide (with the right configuration).
+    multi: true
+    values:
+      at_most_once: A message may be lost but is never redelivered.
+      at_least_once: A message is redelivered until acknowledged; consumers must be idempotent.
+      exactly_once: Effectively-once processing within documented limits (e.g. transactions inside one system).
+  ordering:
+    description: The strongest ordering guarantee.
+    multi: false
+    values:
+      none: No ordering guarantee.
+      per_queue: In order within a single queue (with a single consumer).
+      per_partition: In order within a partition (key-based routing keeps a key in order).
+      per_stream: In order within a stream or subject.
+  persistence:
+    description: Whether messages can survive a broker restart.
+    multi: true
+    values:
+      in_memory: Messages live in memory only.
+      durable: Messages can be persisted to disk.
+  replay:
+    description: Whether consumers can re-read already-consumed messages.
+    multi: false
+    values:
+      none: Messages are gone once acknowledged.
+      supported: Consumers can rewind to an earlier position.
+  protocols:
+    description: Wire protocols clients can use.
+    multi: true
+    values:
+      amqp_0_9_1: AMQP 0-9-1
+      amqp_1_0: AMQP 1.0
+      mqtt: MQTT
+      stomp: STOMP
+      nats: NATS protocol
+      kafka: Kafka protocol
+      http: HTTP API
+
+messaging/broker:
+  routing:
+    description: Routing styles supported.
+    multi: true
+    values:
+      point_to_point: Each message goes to one consumer of a queue (competing consumers).
+      topic_wildcards: Subscribers match topic or subject patterns.
+      fanout: Every subscriber gets a copy.
+      header_based: Routing on message headers.
+      request_reply: Built-in request/response over the broker.
+
+messaging/stream-log:
+  retention:
+    description: How long and in what form data is kept.
+    multi: true
+    values:
+      time_based: Deleted after a configured time.
+      size_based: Deleted beyond a configured size.
+      compacted: Only the latest value per key is kept.
+      tiered_storage: Older segments move to object storage.
+  coordination:
+    description: How cluster metadata and leadership are managed.
+    multi: false
+    values:
+      external_zookeeper: Needs a separate ZooKeeper ensemble.
+      built_in_raft: A built-in Raft-based controller (no external dependency).
