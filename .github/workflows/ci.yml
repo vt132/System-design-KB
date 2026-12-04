@@ -45,6 +45,12 @@ jobs:
       - name: Tests
         run: uv run pytest
 
+      - name: Validate KB (entries, vocab, grounding, serve-safety, golden queries)
+        run: uv run kb validate
+
+      - name: Build index
+        run: uv run kb build --out build
+
   docker:
     # Builds the same image as the local deployment (compose.yaml) and smoke-tests it.
     runs-on: ubuntu-latest

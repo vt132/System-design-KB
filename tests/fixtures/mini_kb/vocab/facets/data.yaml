@@ -1,0 +1,5 @@
+data/kv:
+  persistence:
+    description: How data survives a restart.
+    multi: true
+    values: {none: Memory only., snapshot: Snapshots.}

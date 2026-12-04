@@ -51,7 +51,7 @@ Rules:
 
 - **IDs are stable slugs** (`postgres`), unique across the whole KB. The folder path is a property of an entry, not its identity. Moving an entry to another category never breaks links.
 - Each entry has exactly **one home** in the tree. Everything that cuts across categories is expressed with tags and edges.
-- **`_index.md` files are generated** from the tree and each entry's `abstract`. An optional hand-written intro block is kept between builds. These files are the "entry markers" agents and people use to browse.
+- **`_index.md` files are generated** by `kb build` (gitignored) for every category with entries: the category's title and abstract from `taxonomy.yaml`, links to subcategories with entry counts, and one line per entry (abstract, level, reviewed). These files are the "entry markers" agents and people use to browse. To change the text, edit `taxonomy.yaml` or the entry, never the generated file.
 - The tree is changed only through the taxonomy approval queue (see [04](04-ingestion-and-growth.md)).
 
 ## 2.3 Tags vs. facets

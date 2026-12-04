@@ -1,0 +1,17 @@
+"*":
+  delivery_model:
+    description: How you get it.
+    multi: true
+    values: {self_hosted: Run it yourself., managed: Provider runs it.}
+  license:
+    description: Licence.
+    multi: true
+    values: {MIT: MIT, proprietary: Closed}
+  license_class:
+    description: Licence class.
+    multi: true
+    values: {open_source: OSI, proprietary: Closed}
+  maintenance:
+    description: Activity.
+    multi: false
+    values: {active: Active, archived: Archived}

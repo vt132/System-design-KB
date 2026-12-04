@@ -26,9 +26,9 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --extra server --no-editable
 
-# M2: bake the index into the image here, e.g.
-#   COPY kb ./kb
-#   RUN /opt/venv/bin/kb build --out /opt/kb/kb.sqlite
+# 3) Validate the KB and bake the read-only index into the image (fails the build on any error).
+COPY kb ./kb
+RUN /opt/venv/bin/kb build --kb kb --out /opt/kb
 
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE} AS runtime
@@ -36,10 +36,12 @@ ARG KB_BUILD_ID=dev
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    KB_BUILD_ID=${KB_BUILD_ID}
+    KB_BUILD_ID=${KB_BUILD_ID} \
+    KB_INDEX=/opt/kb/kb.sqlite
 
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin kb
 COPY --from=builder /opt/venv /opt/venv
+COPY --from=builder /opt/kb /opt/kb
 
 USER kb
 EXPOSE 8080

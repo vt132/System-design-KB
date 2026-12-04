@@ -1,0 +1,7 @@
+version: 1
+components:
+  - {path: data, title: Data stores, abstract: Systems that persist and query data.}
+  - {path: data/kv, title: Key-value stores, abstract: Fast lookups by key.}
+concepts:
+  - {path: pattern, title: Design patterns, abstract: Reusable solutions.}
+  - {path: distributed, title: Distributed principles, abstract: Theory of many machines.}

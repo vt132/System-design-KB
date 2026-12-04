@@ -44,6 +44,8 @@ Agent instructions follow a **single-source** rule: `AGENTS.md` holds every proj
 | Build | `kb.sqlite` (FTS5, facets, aliases, edges, sections), generated `_index.md` files, `llms.txt`, build id |
 | Package | Server image with `kb.sqlite` baked in (read-only) |
 
+Commands: `kb validate` (exit 1 on errors, 2 on broken vocab) and `kb build --out build` (writes `build/kb.sqlite`, `build/llms.txt` and the gitignored `kb/**/_index.md`; refuses to write anything if validation fails). The build id is a hash of the entry and vocab files with line endings normalised, so Windows and Linux builds of the same content produce the same id.
+
 The SQLite index is **never edited by hand** and is not committed. Builds are reproducible from `kb/`.
 
 ## 5.3 Package responsibilities

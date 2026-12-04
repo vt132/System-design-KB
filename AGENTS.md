@@ -30,7 +30,7 @@ A public knowledge base of system-design **components** (Postgres, Kafka, Stripe
 ```
 AGENTS.md            this file (rules)            CONTRIBUTING.md   human workflow + agent setup
 docs/                design spec (01–10)          docs/diagrams/render.py → docs/images/*.svg
-src/kbcore/          models, validation, index, queries (no network, no LLM)
+src/kbcore/          models, loader, validate/, index/, generate, build (no network, no LLM)
 src/kbserver/        MCP / REST / static serving (read-only, no LLM)
 src/kbingest/        harvesters, watchers, LLM workers (the only package with network/LLM access)
 src/kbcli/           the `kb` command (imports the others; nothing imports it)
@@ -38,7 +38,7 @@ tests/               pytest, mirrors src/
 .agents/memory/      shared memory (status, learnings, glossary)
 .agents/skills/      shared step-by-step procedures (Agent Skills format)
 .claude/ .github/ .gemini/   thin tool adapters that point here; .github/workflows/ci.yml = CI
-# planned (not yet created): kb/  evals/  scope.md
+kb/  evals/  scope.md   content, golden queries, scope (see docs/02, 09)
 ```
 
 ## Commands
@@ -51,7 +51,8 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy                                   # strict
 uv run lint-imports                           # package boundaries (pyproject.toml [tool.importlinter])
 uv run pytest
-uv run kb --help                              # CLI (validate/build/eval/serve arrive in M2–M4)
+uv run kb validate                            # every entry, vocab, grounding, serve-safety, golden queries
+uv run kb build --out build                   # build/kb.sqlite + build/llms.txt + kb/**/_index.md
 ```
 
 - **Without uv (only Docker):** `sh scripts/ci-in-docker.sh` runs exactly the CI checks in a throwaway container. Add `--fix` to apply ruff formatting first. Nothing is installed on the host.

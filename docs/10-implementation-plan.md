@@ -93,6 +93,12 @@ Taxonomy v1 and the hand-written quality bar. Exit: about 10 `card` entries plus
 ### M2: `kbcore`: models, validation, index
 Exit: `kb validate` and `kb build` work on `kb/` and on the test fixtures, and builds are deterministic.
 
+**Status (2026-12-04): done.** M2-0 to M2-8 and M2-4b are implemented and tested (62 tests).
+- The real KB validates with 0 errors and 0 warnings.
+- The build is deterministic: the same build id on Windows and in the Linux image.
+- The Docker image now runs `kb build` and bakes `/opt/kb/kb.sqlite` in (`KB_INDEX`), which completes the remaining part of M4-5.
+- CI runs `kb validate` and `kb build`.
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M2-0 | Spike: confirm FTS5 is available in the stdlib `sqlite3` on the CI image and on Windows; pick the tokenizer (`unicode61` + `remove_diacritics`, for Vietnamese) | M0-2 | S | Test asserts FTS5 works |

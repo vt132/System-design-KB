@@ -1,0 +1,10 @@
+version: 1
+queries:
+  - {id: q1, type: alias, split: dev, query: "lazy loading cache", expect_any_of: [cache-aside]}
+  - id: q2
+    type: constraint
+    split: holdout
+    query: "durable kv store"
+    filters: {category: data/kv, facets: {persistence: [snapshot]}}
+    expect_any_of: [cachey]
+    expect_none_of: [storey]

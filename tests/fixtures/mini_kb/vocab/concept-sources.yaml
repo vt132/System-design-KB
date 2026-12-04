@@ -1,0 +1,5 @@
+version: 1
+sources:
+  - {id: catalog-a, title: Catalog A, url: "https://catalog-a.example/", license: CC0-1.0, usage: reference}
+  - {id: catalog-b, title: Catalog B, url: "https://catalog-b.example/", license: CC0-1.0, usage: adaptable}
+  - {id: link-list, title: Link list, url: "https://links.example/", license: MIT, usage: discovery}
