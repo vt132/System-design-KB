@@ -28,6 +28,8 @@ Non-obvious gotchas that cost someone time, and how to fix them. Append one date
 - 2026-12-04 · ci · `curl --retry-connrefused` doesn't retry "connection reset by peer" (exit 56), which Docker's port proxy returns while the app is still starting → use `--retry-all-errors` in smoke tests.
 - 2026-12-04 · code · Patching Python source through a heredoc'd Python script turned `` in regex strings into literal backspace characters, which silently broke the serve-safe patterns (tests caught it) → edit source files with the editor tools, and keep regex escapes such as `​` as escapes, not literal characters.
 - 2026-12-04 · build · Build ids must be computed from content with CRLF normalised; otherwise Windows checkouts (autocrlf) and the Linux image disagree.
+- 2026-12-04 · lint · `ruff check --fix` (SIM905) rewrites `"""a b c""".split()` into a single-line list literal, which then fails E501 → split a named variable instead (`frozenset(_TEXT.split())`).
+- 2026-12-04 · search · Natural-language queries against FTS5 need OR-ed, quoted tokens: the default MATCH is AND (zero hits), and raw input can inject FTS syntax. A Porter stemmer scored lower on the dev split than plain `unicode61`.
 
 ## Agent tooling
 - 2026-12-04 · agents · Claude Code reads `AGENTS.md` natively only when no `CLAUDE.md` exists → our `CLAUDE.md` imports it with `@AGENTS.md`. Avoid symlinks: Windows contributors often have them disabled.

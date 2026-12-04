@@ -1,18 +1,11 @@
 """Smoke tests for the M0 skeleton."""
 
-import importlib
 import sqlite3
 
-import pytest
 from typer.testing import CliRunner
 
 from kbcli.main import app
 from kbcore import __version__
-
-
-@pytest.mark.parametrize("package", ["kbcore", "kbserver", "kbingest", "kbcli"])
-def test_packages_import(package: str) -> None:
-    assert importlib.import_module(package) is not None
 
 
 def test_cli_version() -> None:

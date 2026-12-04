@@ -115,6 +115,11 @@ Exit: `kb validate` and `kb build` work on `kb/` and on the test fixtures, and b
 ### M3: Query layer and retrieval evals
 Exit: the 7 query functions work, and the retrieval eval runs in CI as a quality gate.
 
+**Status (2026-12-04): done.** `kbcore.query` has `KbIndex` with `tree`, `get`, `tag`, `search`, `compare`, `match`, `related` (behaviour in [03 §3.4](03-retrieval-and-serving.md)). `kbcore.evals` and `kb eval` produce `metrics.json`, and CI enforces the D26 gate against `evals/baseline.json`.
+- Index schema version 2 adds facet vocab, provenance (sources + grounding), display aliases and an entry-level `as_of`.
+- Seed baseline: Recall@5 100% (33/33), MRR 0.94, nDCG@5 0.91. Scenario queries are the weakest (MRR 0.71). The golden set is still too small to tune ranking against, so the BM25 weights stay at their defaults.
+- 81 tests.
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M3-1 | `query.tree`, `query.get` (whole entry or chosen sections) | M2-6 | S | Unit tests |

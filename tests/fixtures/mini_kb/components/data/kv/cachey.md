@@ -12,6 +12,9 @@ facets:
   persistence: [snapshot]
 links:
   homepage: https://cachey.example/
+sources:
+  - {url: "https://cachey.example/docs", retrieved: 2026-11-30}
+  - {url: "https://cachey.example/blog", retrieved: 2026-10-01}
 alternatives: [storey]
 ---
 

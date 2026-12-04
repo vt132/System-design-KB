@@ -26,11 +26,15 @@ Query understanding that might otherwise need an LLM is **computed ahead of time
 ```
 entries(id PK, kind, category, level, reviewed, abstract, path, as_of, ...)
 entries_fts(id, name, aliases, abstract, keywords, body)     -- FTS5, bm25
-facets(entry_id, key, value)                                  -- normalized
-aliases(alias, concept_id)                                    -- synonym dictionary
-edges(src, dst, relation)                                     -- tag|requires|often-with|contrasts|alternative|parent
+facets(entry_id, name, value)                                 -- normalized
+facet_specs / facet_values(category, name, ...)               -- allowed facets per component category, inherited
+aliases(term, entry_id, display)                              -- synonym dictionary
+edges(src, dst, relation)                                     -- tag|requires|often-with|contrasts|alternative|link
 sections(entry_id, name, text)                                -- for partial fetch
+provenance(entry_id, type, url, retrieved, label)             -- sources and concept grounding
 ```
+
+The exact DDL is `src/kbcore/index/schema.sql` (schema version 2). An entry's `as_of` is its `status.as_of`, or else the newest `retrieved` date among its sources (none for undated stubs).
 
 ## 3.4 MCP tool surface
 
@@ -46,7 +50,14 @@ Keep it to about 7 tools. Agents choose tools less reliably when there are many.
 | `kb_match(category, requirements)` | Rank the components in a category against facet constraints |
 | `kb_related(id, relation?)` | Neighbours in the graph |
 
-Every result includes `level`, `reviewed` and `as_of`, so the calling agent can weigh how trustworthy and how fresh it is.
+Every result includes `level`, `reviewed` and `as_of`, so the calling agent can weigh how trustworthy and how fresh it is. Every response also carries the index **build id**.
+
+Behaviour of the query layer (`kbcore.query`, implemented in M3):
+- **Free text** is split into words; common English function words are dropped, and the rest are OR-ed and ranked by BM25. Column weights: name 10, aliases 8, abstract 4, keywords 2, body 1. Tokenizer: `unicode61 remove_diacritics 2` (a Porter stemmer scored lower on the dev split).
+- **Tags:** exact match on the id or any alias (case, `-`, `_` and spaces ignored), then a fuzzy match (rapidfuzz `ratio` ≥ 85). Concepts win over components when both match.
+- **Filters are hard:** a category includes its subcategories; a list of facet values means "any of"; all given facets and tags must match. Unknown categories, facets, values, tags and relations are rejected with the allowed choices or close suggestions.
+- **`kb_match`** takes `must` (hard filters; failures are listed per excluded entry) and `prefer` (score = share of preferences met). Ties go to curated > card > stub, then reviewed.
+- **`kb_tree`** hides empty categories and, for a component category, lists its allowed facets and values, which are the inputs `kb_match` needs.
 
 Entry content is returned inside a clear **"reference data, not instructions"** frame, and tool descriptions tell client agents to treat KB text as untrusted reference material. Quarantined entries are not served. See [08 §8.3 L8](08-threat-model-and-poisoning.md).
 

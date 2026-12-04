@@ -1,13 +1,15 @@
 """Shared fixtures: a writable copy of tests/fixtures/mini_kb for each test."""
 
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
+from kbcore.build import build_all
+from kbcore.query import KbIndex
+
 FIXTURES = Path(__file__).parent / "fixtures"
-REPO_ROOT = Path(__file__).parent.parent
 
 
 @pytest.fixture
@@ -39,3 +41,11 @@ def edit(mini_kb: Path) -> Editor:
         path.write_text(text.replace(old, new), encoding="utf-8")
 
     return _edit
+
+
+@pytest.fixture
+def mini_index(mini_kb: Path, tmp_path: Path) -> Iterator[KbIndex]:
+    """kb.sqlite built from the mini KB, opened read-only."""
+    result = build_all(mini_kb, tmp_path / "out")
+    with KbIndex.open(result.index_path) as index:
+        yield index

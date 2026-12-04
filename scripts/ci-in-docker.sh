@@ -30,6 +30,9 @@ MSYS_NO_PATHCONV=1 docker run --rm \
     step uv run --no-sync mypy --cache-dir /tmp/mypy
     step uv run --no-sync lint-imports --no-cache
     step uv run --no-sync pytest -q -p no:cacheprovider
+    step uv run --no-sync kb validate
+    step uv run --no-sync kb build --out /tmp/build
+    step uv run --no-sync kb eval --index /tmp/build/kb.sqlite --out /tmp/build/metrics.json
     [ "$rc" -eq 0 ] && echo "== ALL CHECKS PASSED" || echo "== SOME CHECKS FAILED"
     exit "$rc"
   '

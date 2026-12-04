@@ -10,7 +10,7 @@ from kbcli.main import app
 from kbcore.build import BuildError, build_all
 from kbcore.index import compute_build_id
 from kbcore.validate import validate_kb
-from tests.conftest import REPO_ROOT, Editor
+from tests.conftest import Editor
 
 runner = CliRunner()
 
@@ -90,10 +90,3 @@ def test_cli_vocab_error_exit_code(mini_kb: Path) -> None:
     (mini_kb / "vocab" / "taxonomy.yaml").unlink()
     result = runner.invoke(app, ["validate", "--kb", str(mini_kb)])
     assert result.exit_code == 2
-
-
-@pytest.mark.skipif(not (REPO_ROOT / "kb").is_dir(), reason="no kb/ in this checkout")
-def test_repository_kb_is_valid() -> None:
-    """The real KB and golden queries must always validate cleanly (also runs in CI)."""
-    report = validate_kb(REPO_ROOT / "kb", REPO_ROOT / "evals" / "queries.yaml")
-    assert [i.format() for i in report.errors] == []

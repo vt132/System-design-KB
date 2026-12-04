@@ -9,10 +9,10 @@ from importlib import resources
 from pathlib import Path
 
 from kbcore.loader import Document, iter_entry_files
-from kbcore.models import Component, Concept
+from kbcore.models import Component, Concept, Kind
 from kbcore.vocab import Vocab
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 __all__ = ["SCHEMA_VERSION", "build_index", "compute_build_id"]
 
@@ -32,11 +32,27 @@ def compute_build_id(kb_root: Path) -> str:
 def _rows(docs: list[Document], vocab: Vocab) -> dict[str, list[tuple[object, ...]]]:
     rows: dict[str, list[tuple[object, ...]]] = {
         k: []
-        for k in ("categories", "entries", "aliases", "facets", "edges", "sections", "links", "fts")
+        for k in (
+            "categories",
+            "entries",
+            "aliases",
+            "facets",
+            "facet_specs",
+            "facet_values",
+            "provenance",
+            "edges",
+            "sections",
+            "links",
+            "fts",
+        )
     }
     for kind, cats in vocab.categories.items():
         for c in cats.values():
             rows["categories"].append((kind.value, c.path, c.parent, c.title, c.abstract))
+    for path in sorted(vocab.categories[Kind.COMPONENT]):
+        for name, spec in sorted(vocab.facets_for(path).items()):
+            rows["facet_specs"].append((path, name, spec.description, int(spec.multi)))
+            rows["facet_values"] += [(path, name, v, m) for v, m in spec.values.items()]
     concept_terms: dict[str, str] = {}
     for d in docs:
         if isinstance(d.entry, Concept):
@@ -46,6 +62,8 @@ def _rows(docs: list[Document], vocab: Vocab) -> dict[str, list[tuple[object, ..
     for d in sorted(docs, key=lambda x: x.entry.id):
         e = d.entry
         status = e.status if isinstance(e, Component) else None
+        dates = [s.retrieved for s in e.sources]
+        as_of = status.as_of if status else max(dates, default=None)
         rows["entries"].append(
             (
                 e.id,
@@ -58,13 +76,22 @@ def _rows(docs: list[Document], vocab: Vocab) -> dict[str, list[tuple[object, ..
                 e.abstract,
                 d.rel_path,
                 status.latest_version if status else None,
-                status.as_of.isoformat() if status else None,
+                as_of.isoformat() if as_of else None,
             )
         )
-        terms = {e.id.lower(): 1}
+        terms = {e.id.lower(): (1, e.id)}
         for a in e.aliases:
-            terms.setdefault(a.lower(), 0)
-        rows["aliases"] += [(t, e.id, is_id) for t, is_id in sorted(terms.items())]
+            terms.setdefault(a.lower(), (0, a))
+        rows["aliases"] += [(t, e.id, i, shown) for t, (i, shown) in sorted(terms.items())]
+        prov: list[tuple[str, str, str | None, str | None]] = [
+            ("source", s.url, s.retrieved.isoformat(), None) for s in e.sources
+        ]
+        if isinstance(e, Concept):
+            prov += [
+                ("grounding", g.url, None, f"{g.publisher} / {g.item}" if g.item else g.publisher)
+                for g in e.grounding
+            ]
+        rows["provenance"] += [(e.id, i, *p) for i, p in enumerate(prov)]
 
         edges: set[tuple[str, str, str]] = set()
         for tag in e.tags:
@@ -115,7 +142,10 @@ def build_index(docs: list[Document], vocab: Vocab, kb_root: Path, out_path: Pat
         con.executemany(
             "INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows["entries"]
         )
-        con.executemany("INSERT INTO aliases VALUES (?, ?, ?)", rows["aliases"])
+        con.executemany("INSERT INTO aliases VALUES (?, ?, ?, ?)", rows["aliases"])
+        con.executemany("INSERT INTO facet_specs VALUES (?, ?, ?, ?)", rows["facet_specs"])
+        con.executemany("INSERT INTO facet_values VALUES (?, ?, ?, ?)", rows["facet_values"])
+        con.executemany("INSERT INTO provenance VALUES (?, ?, ?, ?, ?, ?)", rows["provenance"])
         con.executemany("INSERT INTO facets VALUES (?, ?, ?)", rows["facets"])
         con.executemany("INSERT INTO edges VALUES (?, ?, ?)", rows["edges"])
         con.executemany("INSERT INTO sections VALUES (?, ?, ?, ?)", rows["sections"])

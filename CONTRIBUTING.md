@@ -49,6 +49,7 @@ _Tool behaviour was checked against vendor docs on 2026-12-04. These tools chang
 - [ ] KB entries: sources + as_of for every key fact; serve-safe checklist passed
 - [ ] No secrets, personal data or generated artifacts committed
 - [ ] Tests pass offline (LLM and network calls mocked)
+- [ ] Every new test would fail on a real bug (no coverage-only tests; see `AGENTS.md`)
 - [ ] AI assistance: none / drafted with <tool> and reviewed by me
 ```
 

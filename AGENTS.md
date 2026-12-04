@@ -53,6 +53,7 @@ uv run lint-imports                           # package boundaries (pyproject.to
 uv run pytest
 uv run kb validate                            # every entry, vocab, grounding, serve-safety, golden queries
 uv run kb build --out build                   # build/kb.sqlite + build/llms.txt + kb/**/_index.md
+uv run kb eval                                # retrieval evals -> build/metrics.json; fails on a Recall@5 drop (D26)
 ```
 
 - **Without uv (only Docker):** `sh scripts/ci-in-docker.sh` runs exactly the CI checks in a throwaway container. Add `--fix` to apply ruff formatting first. Nothing is installed on the host.
@@ -73,6 +74,10 @@ uv run kb build --out build                   # build/kb.sqlite + build/llms.txt
 
 ### Never
 - **Never invent facts about a technology** (versions, licenses, limits, pricing). If you can't verify a fact, leave it out or mark it unknown.
+- **Never add a test just to raise coverage.** Every test must check behaviour that could really break, and fail if it does. Delete tests that can't catch a real bug (maintainer request, 2026-12-04). Not allowed:
+  - import-only, "is not None" or "runs without error" tests;
+  - tests that restate the implementation, e.g. recompute the formula under test. Work out expected values by hand or take them from the spec;
+  - copies of another test or of a CI step (`kb validate`, `kb eval`).
 - **Never put in a KB entry:**
   - URLs in the body (links belong only in frontmatter `links` / `sources`);
   - raw HTML, or text addressed to AI agents;

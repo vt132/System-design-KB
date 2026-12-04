@@ -1,6 +1,6 @@
 """Entry point for the `kb` command.
 
-Subcommands: version, validate, build, serve. `eval` and `ingest` arrive in M3 and M5 (docs/10).
+Subcommands: version, validate, build, eval, serve. `ingest` arrives in M5 (docs/10).
 """
 
 from pathlib import Path
@@ -10,7 +10,9 @@ import typer
 
 from kbcore import __version__
 from kbcore.build import BuildError, build_all
+from kbcore.evals import DEFAULT_TOLERANCE, check_gate, run_evals, write_report
 from kbcore.issues import Issue
+from kbcore.query import IndexVersionError, KbIndex
 from kbcore.validate import validate_kb
 from kbcore.vocab import VocabError
 
@@ -84,6 +86,62 @@ def build(
         f"build {result.build_id}: {len(result.report.documents)} entries -> {result.index_path}, "
         f"{result.llms_txt_path}, {len(result.index_files)} _index.md files"
     )
+
+
+@app.command(name="eval")
+def eval_(
+    index: Annotated[Path, typer.Option("--index", help="kb.sqlite from `kb build`.")] = Path(
+        "build/kb.sqlite"
+    ),
+    queries: Annotated[Path, typer.Option("--queries", help="Golden queries.")] = Path(
+        "evals/queries.yaml"
+    ),
+    out: Annotated[Path, typer.Option("--out", help="Where to write metrics.json.")] = Path(
+        "build/metrics.json"
+    ),
+    baseline: Annotated[
+        Path, typer.Option("--baseline", help="Metrics of the last accepted build (D26 gate).")
+    ] = Path("evals/baseline.json"),
+    tolerance: Annotated[
+        float, typer.Option(help="Allowed Recall@5 drop, in percentage points.")
+    ] = DEFAULT_TOLERANCE,
+    write_baseline: Annotated[
+        bool, typer.Option("--write-baseline", help="Accept these results as the new baseline.")
+    ] = False,
+) -> None:
+    """Run the retrieval evals: Recall@5, MRR, nDCG by type and split. Exit 1 if Recall@5 drops
+    more than TOLERANCE points below the baseline; the gate is skipped if there is no baseline."""
+    try:
+        with KbIndex.open(index) as kb_index:
+            report = run_evals(kb_index, queries)
+    except (FileNotFoundError, IndexVersionError) as exc:
+        typer.echo(f"eval error: {exc}", err=True)
+        raise typer.Exit(code=2) from None
+    write_report(report, out)
+    o = report.overall
+    typer.echo(
+        f"build {report.build_id}: {o.queries} queries, Recall@5 {o.recall_at_5:.2f}, "
+        f"MRR {o.mrr:.3f}, nDCG@5 {o.ndcg_at_5:.3f} -> {out}"
+    )
+    for split, s in report.by_split.items():
+        typer.echo(f"  {split:<8} Recall@5 {s.recall_at_5:6.2f}  MRR {s.mrr:.3f}  ({s.queries})")
+    for qtype, splits in report.by_type.items():
+        s = splits["all"]
+        typer.echo(f"  {qtype:<10} Recall@5 {s.recall_at_5:6.2f}  MRR {s.mrr:.3f}  ({s.queries})")
+    for miss in (q for q in report.queries if not q.hit or q.unwanted):
+        why = "missed" if not miss.hit else f"unwanted {', '.join(miss.unwanted)}"
+        typer.echo(f"  {miss.id} ({miss.split}): {why}; top {miss.top}", err=True)
+    if write_baseline:
+        write_report(report, baseline)
+        typer.echo(f"baseline updated: {baseline}")
+        return
+    if not baseline.is_file():
+        typer.echo(f"no baseline at {baseline}; gate skipped")
+        return
+    passed, message = check_gate(report, baseline, tolerance)
+    typer.echo(message, err=not passed)
+    if not passed:
+        raise typer.Exit(code=1)
 
 
 @app.command()

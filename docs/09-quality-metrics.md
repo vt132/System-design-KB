@@ -74,6 +74,7 @@ The five numbers that summarize KB health. They are tracked over time and shown 
 ```
 evals/
   queries.yaml        # golden queries → expected entry ids; has a held-out split
+  baseline.json       # metrics of the last accepted build: the reference for the CI gate (D26)
   facts.yaml          # golden key facts; also the "never auto-change" set from 08 (L9)
   reference/*.yaml    # must-have lists per category (e.g. CNCF graduated, top DB-Engines)
   tasks.yaml          # system-design prompts + rubric for the monthly uplift eval
@@ -93,6 +94,10 @@ evals/
   expect_any_of: [pub-sub]
   split: holdout
 ```
+
+`kb eval` answers each golden query the way an agent would use the tools for that query type: keyword and scenario → `kb_search`; alias → `kb_tag`, then `kb_search`; constraint → `kb_search` with the query's filters, then `kb_match`. Results are merged in that order. **Recall@5** = share of queries with any expected id in the top 5; **MRR** uses the first expected id within the top 10; **nDCG@5** treats every `expect_any_of` id as relevant. `expect_none_of` ids in the top 5 are counted separately. A golden query counts as passing when an expected id is in the top 5.
+
+**The gate:** CI fails when the overall Recall@5 is more than 3 points below `evals/baseline.json`. With ~33 queries, losing a single query (≈ 3.03 points) fails the gate. To accept new results after a deliberate change, run `kb eval --write-baseline` and commit `evals/baseline.json` in the same PR, so the reviewer sees it.
 
 ## 9.4 Cadence
 

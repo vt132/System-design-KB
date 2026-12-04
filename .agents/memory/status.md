@@ -3,9 +3,11 @@
 _Last updated: 2026-12-04. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0, M1 and M2 done.** `kbcore` validates and indexes the KB (`kb validate`, `kb build`); the image bakes the index in. Next: **M3** query layer + retrieval evals.
+**M0–M3 done.** `kbcore` validates, indexes and queries the KB (`kb validate`, `kb build`, `kb eval`); CI gates retrieval quality (D26). Next: **M4** serving (MCP tools over `kbcore.query`).
 
 ## Done
+- **M3 (uncommitted, on top of the staged M2):** `kbcore.query.KbIndex` (tree, get, tag, search, compare, match, related; build id + level/reviewed/as_of on every result); index schema v2 (facet vocab, provenance, display aliases, entry `as_of`); `kbcore.evals` + `kb eval` → `metrics.json`; `evals/baseline.json` (Recall@5 100, MRR 0.94); CI + `ci-in-docker.sh` run the gate. 81 tests; all CI checks pass in Docker.
+- **Test guardrail** in `AGENTS.md`: no coverage-only tests. Removed import-only tests and tests that duplicated the `kb validate` / `kb eval` CI steps.
 - **M2 (staged, not committed):** `kbcore` models, vocab and KB loaders, validator (02 §2.8–2.9, serve-safe, evals), SQLite index + FTS5, `_index.md` + `llms.txt` generators, `kb validate` / `kb build`, 62 tests; Docker bakes `/opt/kb/kb.sqlite`; CI runs validate + build.
 - Claude co-author trailers removed from history (force-pushed by the maintainer).
 - Dependabot PRs #1 (checkout v7) and #2 (setup-uv v7) merged.
@@ -26,7 +28,10 @@ _Last updated: 2026-12-04. Keep this under ~60 lines. Replace stale lines; don't
 - Pin workflow actions to commit SHAs (dependabot will then keep them updated).
 
 ## Next steps (task IDs from docs/10)
-1. **M3-1 → M3-7:** `kbcore.query` (tree, tag, search, get, compare, match, related) over `kb.sqlite`, results carrying level/reviewed/as_of/build id; `kb eval` (Recall@5, MRR, nDCG) with the D26 CI gate.
+1. Maintainer: review and commit M2 (staged) and M3 (unstaged) — can be one PR or two.
+2. **M4-0 spike:** current MCP Python SDK (stateless Streamable HTTP, FastAPI mount, in-memory client tests) → `learnings.md`.
+3. **M4-1 → M4-3:** MCP tools + REST over `KbIndex` (one shared read-only handle; ETag = build id); `kb serve --stdio`.
+4. Grow golden queries toward ~50 (D26), especially scenario queries (weakest: MRR 0.71).
 
 ## In progress
 - Nothing.

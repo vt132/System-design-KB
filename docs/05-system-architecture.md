@@ -41,10 +41,11 @@ Agent instructions follow a **single-source** rule: `AGENTS.md` holds every proj
 |---|---|
 | Load & parse | Reads `kb/**/*.md`; parses frontmatter and splits sections |
 | Validate | Schema, tag resolution, facet values, links, word budgets. **Any error fails the build.** |
-| Build | `kb.sqlite` (FTS5, facets, aliases, edges, sections), generated `_index.md` files, `llms.txt`, build id |
+| Build | `kb.sqlite` (FTS5, facets, facet vocab, aliases, edges, sections, provenance), generated `_index.md` files, `llms.txt`, build id |
+| Evaluate | Golden queries through `kbcore.query` → `metrics.json`; **a Recall@5 drop of more than 3 points fails CI** (D26) |
 | Package | Server image with `kb.sqlite` baked in (read-only) |
 
-Commands: `kb validate` (exit 1 on errors, 2 on broken vocab) and `kb build --out build` (writes `build/kb.sqlite`, `build/llms.txt` and the gitignored `kb/**/_index.md`; refuses to write anything if validation fails). The build id is a hash of the entry and vocab files with line endings normalised, so Windows and Linux builds of the same content produce the same id.
+Commands: `kb validate` (exit 1 on errors, 2 on broken vocab) and `kb build --out build` (writes `build/kb.sqlite`, `build/llms.txt` and the gitignored `kb/**/_index.md`; refuses to write anything if validation fails). The build id is a hash of the entry and vocab files with line endings normalised, so Windows and Linux builds of the same content produce the same id. `kb eval` (exit 1 when the D26 gate fails, 2 when the index is missing or from another schema version) runs the golden queries against `build/kb.sqlite`; see [09 §9.4](09-quality-metrics.md).
 
 The SQLite index is **never edited by hand** and is not committed. Builds are reproducible from `kb/`.
 

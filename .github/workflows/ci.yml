@@ -51,6 +51,9 @@ jobs:
       - name: Build index
         run: uv run kb build --out build
 
+      - name: Retrieval evals (fails on a > 3-point Recall@5 drop vs. evals/baseline.json, D26)
+        run: uv run kb eval --index build/kb.sqlite --out build/metrics.json
+
   docker:
     # Builds the same image as the local deployment (compose.yaml) and smoke-tests it.
     runs-on: ubuntu-latest

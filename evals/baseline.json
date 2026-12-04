@@ -1,0 +1,604 @@
+{
+  "build_id": "99bc97707c1e2fca",
+  "by_split": {
+    "dev": {
+      "mrr": 0.9783,
+      "ndcg_at_5": 0.9503,
+      "queries": 23,
+      "recall_at_5": 100.0,
+      "unwanted_in_top_5": 0
+    },
+    "holdout": {
+      "mrr": 0.845,
+      "ndcg_at_5": 0.8114,
+      "queries": 10,
+      "recall_at_5": 100.0,
+      "unwanted_in_top_5": 0
+    }
+  },
+  "by_type": {
+    "alias": {
+      "all": {
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "queries": 11,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "dev": {
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "queries": 8,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "holdout": {
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "queries": 3,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      }
+    },
+    "constraint": {
+      "all": {
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "queries": 6,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "dev": {
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "queries": 4,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "holdout": {
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "queries": 2,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      }
+    },
+    "keyword": {
+      "all": {
+        "mrr": 1.0,
+        "ndcg_at_5": 0.957,
+        "queries": 9,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "dev": {
+        "mrr": 1.0,
+        "ndcg_at_5": 1.0,
+        "queries": 6,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "holdout": {
+        "mrr": 1.0,
+        "ndcg_at_5": 0.871,
+        "queries": 3,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      }
+    },
+    "scenario": {
+      "all": {
+        "mrr": 0.7071,
+        "ndcg_at_5": 0.6226,
+        "queries": 7,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "dev": {
+        "mrr": 0.9,
+        "ndcg_at_5": 0.7714,
+        "queries": 5,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      },
+      "holdout": {
+        "mrr": 0.225,
+        "ndcg_at_5": 0.2506,
+        "queries": 2,
+        "recall_at_5": 100.0,
+        "unwanted_in_top_5": 0
+      }
+    }
+  },
+  "k": 5,
+  "overall": {
+    "mrr": 0.9379,
+    "ndcg_at_5": 0.9082,
+    "queries": 33,
+    "recall_at_5": 100.0,
+    "unwanted_in_top_5": 0
+  },
+  "queries": [
+    {
+      "hit": true,
+      "id": "q-kw-pg-wraparound",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "postgres",
+        "mvcc",
+        "outbox",
+        "idempotency",
+        "sepay"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-kafka-rebalance",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "kafka",
+        "competing-consumers",
+        "redpanda",
+        "idempotency",
+        "partitioning"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-rabbit-quorum",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "rabbitmq",
+        "consensus",
+        "kafka",
+        "nats",
+        "redpanda"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-redis-eviction",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "redis",
+        "valkey"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-valkey-fork",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "valkey",
+        "redis",
+        "nats",
+        "mysql",
+        "postgres"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-stripe-idem",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "stripe",
+        "idempotency",
+        "sepay",
+        "rabbitmq",
+        "reconciliation"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-mysql-gr",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "mysql",
+        "consensus",
+        "postgres",
+        "replication",
+        "valkey"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-vietqr",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "sepay",
+        "stripe",
+        "webhooks",
+        "reconciliation",
+        "event-driven"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-kw-compaction",
+      "ndcg": 0.6131,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "log-compaction",
+        "consensus",
+        "idempotency",
+        "eventual-consistency",
+        "event-driven"
+      ],
+      "type": "keyword",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-eda",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "event-driven"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-pubsub",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "pub-sub",
+        "nats",
+        "redis",
+        "valkey",
+        "redpanda"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-cdc",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "change-data-capture",
+        "outbox"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-dlq",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "dead-letter-queue"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-sharding",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "partitioning",
+        "postgres",
+        "mysql"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-raft",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "consensus",
+        "redpanda",
+        "kafka",
+        "nats",
+        "rabbitmq"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-eos",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "delivery-semantics",
+        "nats",
+        "kafka",
+        "redpanda",
+        "rabbitmq"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-pci",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "pci-dss",
+        "stripe"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-workqueue",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "competing-consumers",
+        "nats",
+        "rabbitmq",
+        "dead-letter-queue",
+        "write-ahead-log"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-jetstream",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "nats",
+        "rabbitmq",
+        "kafka"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-al-typo-idem",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "idempotency"
+      ],
+      "type": "alias",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-cn-broker-rpc-managed",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "rabbitmq",
+        "nats"
+      ],
+      "type": "constraint",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-cn-oss-log-tiered",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "kafka"
+      ],
+      "type": "constraint",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-cn-bsd-kv",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "valkey"
+      ],
+      "type": "constraint",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-cn-multi-primary-sql",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "mysql"
+      ],
+      "type": "constraint",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-cn-vn-payment",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "sepay"
+      ],
+      "type": "constraint",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-cn-mqtt-replay",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "holdout",
+      "top": [
+        "nats",
+        "rabbitmq"
+      ],
+      "type": "constraint",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-sc-reliable-events",
+      "ndcg": 0.6131,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "outbox",
+        "pub-sub",
+        "durability",
+        "microservices",
+        "event-driven"
+      ],
+      "type": "scenario",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-sc-vn-ecommerce",
+      "ndcg": 0.6309,
+      "rank": 2,
+      "split": "dev",
+      "top": [
+        "stripe",
+        "sepay",
+        "postgres",
+        "availability",
+        "change-data-capture"
+      ],
+      "type": "scenario",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-sc-cache-latency",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "cache-aside",
+        "redis",
+        "valkey",
+        "cqrs",
+        "outbox"
+      ],
+      "type": "scenario",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-sc-bg-jobs",
+      "ndcg": 0.2372,
+      "rank": 5,
+      "split": "holdout",
+      "top": [
+        "idempotency",
+        "log-compaction",
+        "delivery-semantics",
+        "reconciliation",
+        "rabbitmq"
+      ],
+      "type": "scenario",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-sc-dup-webhooks",
+      "ndcg": 0.6131,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "webhooks",
+        "reconciliation",
+        "sepay",
+        "pci-dss",
+        "stripe"
+      ],
+      "type": "scenario",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-sc-lighter-kafka",
+      "ndcg": 1.0,
+      "rank": 1,
+      "split": "dev",
+      "top": [
+        "redpanda",
+        "kafka",
+        "valkey",
+        "event-driven",
+        "rabbitmq"
+      ],
+      "type": "scenario",
+      "unwanted": []
+    },
+    {
+      "hit": true,
+      "id": "q-sc-distributed-tx",
+      "ndcg": 0.2641,
+      "rank": 4,
+      "split": "holdout",
+      "top": [
+        "microservices",
+        "eventual-consistency",
+        "event-driven",
+        "saga",
+        "partitioning"
+      ],
+      "type": "scenario",
+      "unwanted": []
+    }
+  ]
+}

@@ -24,13 +24,14 @@ CREATE TABLE entries (
     abstract       TEXT NOT NULL,
     path           TEXT NOT NULL,      -- relative to the kb root
     latest_version TEXT,
-    as_of          TEXT
+    as_of          TEXT                -- status.as_of, else the newest source `retrieved` date
 );
 
 CREATE TABLE aliases (
     term     TEXT NOT NULL,            -- lowercased id or alias
     entry_id TEXT NOT NULL REFERENCES entries(id),
     is_id    INTEGER NOT NULL,
+    display  TEXT NOT NULL,            -- as written in the frontmatter
     PRIMARY KEY (term, entry_id)
 );
 
@@ -55,6 +56,34 @@ CREATE TABLE sections (
     ord      INTEGER NOT NULL,
     name     TEXT NOT NULL,
     text     TEXT NOT NULL,
+    PRIMARY KEY (entry_id, ord)
+);
+
+-- Facet vocabulary resolved per component category (inherited from "*" and ancestors).
+CREATE TABLE facet_specs (
+    category    TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL,
+    multi       INTEGER NOT NULL,
+    PRIMARY KEY (category, name)
+);
+
+CREATE TABLE facet_values (
+    category TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    value    TEXT NOT NULL,
+    meaning  TEXT NOT NULL,
+    PRIMARY KEY (category, name, value)
+);
+
+-- Provenance: frontmatter `sources` and concept `grounding`, in file order.
+CREATE TABLE provenance (
+    entry_id  TEXT NOT NULL REFERENCES entries(id),
+    ord       INTEGER NOT NULL,
+    type      TEXT NOT NULL,           -- source | grounding
+    url       TEXT NOT NULL,
+    retrieved TEXT,                    -- sources only
+    label     TEXT,                    -- grounding only: "source:<catalog> / <item>", "standard:<id>", "ref"
     PRIMARY KEY (entry_id, ord)
 );
 
