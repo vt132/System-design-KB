@@ -64,7 +64,7 @@ jobs:
           persist-credentials: false
 
       - name: Build image
-        run: docker build --build-arg KB_BUILD_ID=${{ github.sha }} -t system-design-kb:ci .
+        run: docker build --build-arg KB_REVISION=${{ github.sha }} -t system-design-kb:ci .
 
       - name: Smoke test (read-only, non-root, no capabilities)
         run: |
@@ -72,7 +72,10 @@ jobs:
             --security-opt no-new-privileges:true -p 127.0.0.1:8080:8080 system-design-kb:ci
           # --retry-all-errors: Docker's port proxy may accept then reset connections until uvicorn listens.
           curl -fsS --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/healthz
-          curl -fsS http://127.0.0.1:8080/version | grep -q '"build_id":"${{ github.sha }}"'
+          curl -fsS http://127.0.0.1:8080/version | grep -q '"revision":"${{ github.sha }}"'
+          # REST and MCP answer from the baked-in index
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/tag -H 'content-type: application/json'             -d '{"term": "CDC"}' | grep -q '"id":"change-data-capture"'
+          curl -fsS -X POST http://127.0.0.1:8080/mcp -H 'content-type: application/json'             -H 'accept: application/json, text/event-stream'             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"kb_match"'
 
       - name: Container logs
         if: always()

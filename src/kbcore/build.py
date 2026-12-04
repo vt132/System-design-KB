@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from kbcore.generate import render_llms_txt, write_index_files
-from kbcore.index import build_index
+from kbcore.generate import render_index_files, render_llms_txt, write_index_files
+from kbcore.index import build_index, compute_build_id
 from kbcore.validate import Report, validate_kb
 
 
@@ -32,8 +32,10 @@ def build_all(kb_root: Path, out_dir: Path, evals_path: Path | None = None) -> B
     if report.errors:
         raise BuildError(report)
     index_path = out_dir / "kb.sqlite"
-    build_id = build_index(report.documents, report.vocab, kb_root, index_path)
+    llms_text = render_llms_txt(report.documents, compute_build_id(kb_root))
+    pages = render_index_files(report.documents, report.vocab) | {"llms.txt": llms_text}
+    build_id = build_index(report.documents, report.vocab, kb_root, index_path, pages)
     llms = out_dir / "llms.txt"
-    llms.write_text(render_llms_txt(report.documents, build_id), encoding="utf-8", newline="\n")
+    llms.write_text(llms_text, encoding="utf-8", newline="\n")
     index_files = write_index_files(report.documents, report.vocab, kb_root)
     return BuildResult(build_id, index_path, llms, index_files, report)

@@ -61,7 +61,9 @@ Behaviour of the query layer (`kbcore.query`, implemented in M3):
 
 Entry content is returned inside a clear **"reference data, not instructions"** frame, and tool descriptions tell client agents to treat KB text as untrusted reference material. Quarantined entries are not served. See [08 §8.3 L8](08-threat-model-and-poisoning.md).
 
-Entries are also exposed as MCP **resources** (`kb://components/...`, `kb://concepts/...`).
+Entries are also exposed as MCP **resources** through one template, `kb://{+path}`: an entry file (`kb://components/data/kv/redis.md`), a category index (`kb://components/data/`) or `kb://llms.txt`. The served text starts with a one-line reference-data notice.
+
+Every tool and REST response is wrapped as `{notice, result}`, where `notice` is the fixed reference-data framing. Tool errors (unknown id, facet, category, ...) come back as MCP tool errors (`isError`) or HTTP 400/404, with the allowed choices or close suggestions. All tools carry the MCP `readOnlyHint`.
 
 ## 3.5 Protocols and access
 
@@ -76,11 +78,20 @@ Entries are also exposed as MCP **resources** (`kb://components/...`, `kb://conc
 Not needed: **A2A**. That protocol is for agents talking to agents. The KB is a tool, not an agent.
 
 **Auth:** bearer API keys plus rate limiting for v1. MCP's OAuth 2.1 flow is only needed for wide public access with per-user identity.
+- Keys are created with `kb keygen <id>`. The server only stores `<id>:<sha256 of the key>` entries (`KB_API_KEYS`) and never logs keys or their hashes.
+- When `KB_API_KEYS` is empty, auth is off. That is meant for local use only: any server that other machines can reach must set it.
+- Every route except `/healthz`, `/version` and `/openapi.json` needs a valid key (otherwise 401).
+- Rate limit: a token bucket per key, or per client IP when auth is off (`KB_RATE_LIMIT` requests per minute, 429 with `Retry-After` when exceeded). It is kept in memory, so with several instances the limit applies per instance.
+- `/mcp` also checks the `Host` header against `KB_ALLOWED_HOSTS` (DNS-rebinding protection; 421 otherwise). The public host name must be added when deploying (M4-6).
 
-**Caching:** responses are deterministic for each build, so use the build id as an ETag.
+**Caching:** responses are deterministic for each build, so the build id is the ETag of every GET response under `/api/`, `/raw/` and `/llms.txt`. `If-None-Match` with the current build id returns 304.
+
+**Interfaces in code:** `kb serve` (HTTP: `/mcp`, `/api/v1/<tool>` as POST with the tool's arguments, `GET /api/v1/tree`, `GET /api/v1/entries/{id}`, `/raw/<path>`, `/llms.txt`) and `kb serve --stdio`. The server reads only `kb.sqlite`: entry files, generated `_index.md` files and `llms.txt` are stored in its `pages` table.
 
 ## 3.6 Demand logging
 
 Every query is logged anonymously: tool, arguments, result count, and which ids were returned and fetched. This log drives growth (see [04](04-ingestion-and-growth.md)):
 - **Zero-result searches and unresolved tags** → discovery tasks
 - **Stubs that are fetched often** → promotion to `card`
+
+Each query writes one JSON line (`event: kb_query`): `ts`, `interface` (mcp, rest, static or stdio), `client` (the API key id, `anonymous` or `stdio`), `tool`, `args`, `status` (ok, not_found, invalid, error), `result_count`, `ids`, `build_id` and `ms`. Lines go to stdout for HTTP and to stderr for stdio. Client IPs are never logged, and the HTTP access log is off.

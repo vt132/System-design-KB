@@ -1,8 +1,10 @@
 """Entry point for the `kb` command.
 
-Subcommands: version, validate, build, eval, serve. `ingest` arrives in M5 (docs/10).
+Subcommands: version, validate, build, eval, serve, keygen. `ingest` arrives in M5 (docs/10).
 """
 
+import dataclasses
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -150,13 +152,49 @@ def serve(
         "127.0.0.1"
     ),
     port: Annotated[int, typer.Option(help="Port to listen on.")] = 8080,
+    index: Annotated[
+        Path | None,
+        typer.Option("--index", help="kb.sqlite to serve (default: $KB_INDEX or build/kb.sqlite)."),
+    ] = None,
+    stdio: Annotated[
+        bool, typer.Option("--stdio", help="Serve MCP over stdin/stdout for a local agent.")
+    ] = False,
 ) -> None:
-    """Run the read-only HTTP server (needs the [server] extra)."""
+    """Run the read-only server: HTTP (MCP at /mcp, REST, raw pages) or MCP over stdio.
+    Needs the [server] extra."""
     try:
         import uvicorn
 
-        from kbserver.app import create_app
+        from kbserver.app import create_app, run_stdio
+        from kbserver.settings import Settings, SettingsError
     except ImportError:
         typer.echo("The server needs the [server] extra: uv sync --extra server", err=True)
         raise typer.Exit(code=1) from None
-    uvicorn.run(create_app(), host=host, port=port, server_header=False)
+    try:
+        settings = Settings.from_env()
+        if index is not None:
+            settings = dataclasses.replace(settings, index_path=index)
+        if stdio:
+            run_stdio(settings)
+            return
+        http_app = create_app(settings)
+    except (SettingsError, FileNotFoundError, IndexVersionError) as exc:
+        typer.echo(f"serve error: {exc}", err=True)
+        raise typer.Exit(code=2) from None
+    # No access log: it would record client IPs; the demand log is the anonymous record.
+    uvicorn.run(http_app, host=host, port=port, server_header=False, access_log=False)
+
+
+@app.command()
+def keygen(
+    key_id: Annotated[str, typer.Argument(help="Label for the key holder, e.g. alice-laptop.")],
+) -> None:
+    """Create an API key: give the key to the client, add the KB_API_KEYS entry to the server."""
+    from kbserver.keys import hash_key, new_key
+
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", key_id):
+        typer.echo("key id: use 1-64 letters, digits, '.', '_' or '-'", err=True)
+        raise typer.Exit(code=2)
+    key = new_key()
+    typer.echo(f"API key for the client (shown once): {key}")
+    typer.echo(f"KB_API_KEYS entry for the server:   {key_id}:{hash_key(key)}")

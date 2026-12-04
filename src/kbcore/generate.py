@@ -45,6 +45,15 @@ def _child_lines(
 def write_index_files(docs: list[Document], vocab: Vocab, kb_root: Path) -> list[Path]:
     """Write `_index.md` for each kind root and each category that has entries below it."""
     written: list[Path] = []
+    for rel, text in render_index_files(docs, vocab).items():
+        _write(kb_root / rel, text)
+        written.append(kb_root / rel)
+    return written
+
+
+def render_index_files(docs: list[Document], vocab: Vocab) -> dict[str, str]:
+    """`_index.md` texts keyed by path relative to the kb root (forward slashes)."""
+    pages: dict[str, str] = {}
     for kind in (Kind.COMPONENT, Kind.CONCEPT):
         top = f"{kind.value}s"
         cats = vocab.categories[kind]
@@ -71,8 +80,7 @@ def write_index_files(docs: list[Document], vocab: Vocab, kb_root: Path) -> list
             *_child_lines(children, subtree_count, None, ""),
             "",
         ]
-        _write(kb_root / top / "_index.md", "\n".join(root))
-        written.append(kb_root / top / "_index.md")
+        pages[f"{top}/_index.md"] = "\n".join(root)
 
         for c in sorted(cats.values(), key=lambda x: x.path):
             if not subtree_count[c.path]:
@@ -89,10 +97,8 @@ def write_index_files(docs: list[Document], vocab: Vocab, kb_root: Path) -> list
                     *[_entry_line(d, f"{top}/{c.path}") for d in entries],
                     "",
                 ]
-            target = kb_root / top / c.path / "_index.md"
-            _write(target, "\n".join(lines))
-            written.append(target)
-    return written
+            pages[f"{top}/{c.path}/_index.md"] = "\n".join(lines)
+    return pages
 
 
 def render_llms_txt(docs: list[Document], build_id: str) -> str:

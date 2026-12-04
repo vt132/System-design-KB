@@ -12,7 +12,7 @@ from kbcore.loader import Document, iter_entry_files
 from kbcore.models import Component, Concept, Kind
 from kbcore.vocab import Vocab
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 __all__ = ["SCHEMA_VERSION", "build_index", "compute_build_id"]
 
@@ -119,9 +119,17 @@ def _rows(docs: list[Document], vocab: Vocab) -> dict[str, list[tuple[object, ..
     return rows
 
 
-def build_index(docs: list[Document], vocab: Vocab, kb_root: Path, out_path: Path) -> str:
-    """Write kb.sqlite atomically and return its build id. Docs must already be validated."""
+def build_index(
+    docs: list[Document],
+    vocab: Vocab,
+    kb_root: Path,
+    out_path: Path,
+    pages: dict[str, str] | None = None,
+) -> str:
+    """Write kb.sqlite atomically and return its build id. Docs must already be validated.
+    `pages` are extra servable texts (generated `_index.md`, `llms.txt`) keyed by path."""
     build_id = compute_build_id(kb_root)
+    all_pages = {d.rel_path: d.raw for d in docs} | dict(pages or {})
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(".sqlite.tmp")
     tmp.unlink(missing_ok=True)
@@ -150,6 +158,7 @@ def build_index(docs: list[Document], vocab: Vocab, kb_root: Path, out_path: Pat
         con.executemany("INSERT INTO edges VALUES (?, ?, ?)", rows["edges"])
         con.executemany("INSERT INTO sections VALUES (?, ?, ?, ?)", rows["sections"])
         con.executemany("INSERT INTO links VALUES (?, ?, ?)", rows["links"])
+        con.executemany("INSERT INTO pages VALUES (?, ?)", sorted(all_pages.items()))
         con.executemany("INSERT INTO entries_fts VALUES (?, ?, ?, ?, ?, ?)", rows["fts"])
         con.execute("INSERT INTO entries_fts(entries_fts) VALUES ('optimize')")
         con.commit()

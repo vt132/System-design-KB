@@ -30,9 +30,10 @@ src/
   kbcli/                  # the `kb` command: validate | build | eval | serve | ingest …
     main.py               # its own package so kbcore never imports kbserver/kbingest (lazy imports would still break the contract)
   kbserver/               # extra [server]: mcp, fastapi, uvicorn
-    app.py                # app factory: mounts /mcp, /api, /raw, /llms.txt
+    app.py                # app factory: mounts /mcp, /api, /raw, /llms.txt; run_stdio
     mcp_tools.py          # MCP tools → kbcore.query (stateless Streamable HTTP + stdio)
-    rest.py  static.py  framing.py  auth.py  ratelimit.py  demand_log.py
+    service.py            # the single path to kbcore.query: framing + demand log for every interface
+    rest.py  static.py  framing.py  auth.py  ratelimit.py  etag.py  demand_log.py  settings.py  keys.py
   kbingest/               # extra [ingest]: httpx, trafilatura, feedparser, google-genai
     state/                # SQLite state DB + migrations (candidates, jobs, ledger, fetch cache)
     fetch/                # client.py (ETag, per-host limits, robots), sanitize.py (08 L1)
@@ -133,6 +134,13 @@ Exit: the 7 query functions work, and the retrieval eval runs in CI as a quality
 ### M4: Serving (end of MVP)
 Exit: Claude Code and one other MCP client can use the KB, both locally (stdio) and remotely (HTTP).
 
+**Status (2026-12-04): M4-0 to M4-5 done; M4-6 is blocked on Q5; M4-7 has a local quick start.**
+- **M4-0:** spike notes for mcp 2.3.0 are in `learnings.md` (FastMCP is now `MCPServer`; how to mount it; testing).
+- **M4-1 to M4-4:** 7 MCP tools plus a `kb://{+path}` resource; REST + OpenAPI; raw pages; ETag; bearer keys (`kb keygen`); per-client rate limit; JSON demand log ([03 §3.5–3.6](03-retrieval-and-serving.md)).
+- **Tests (offline):** in-memory MCP client contract tests, a real stdio subprocess, and HTTP tests.
+- **Local checks:** the hardened image served REST, MCP over HTTP and MCP over stdio (`docker run -i … kb serve --stdio`).
+- **Still to check by hand:** connecting from Claude Code and one other MCP client (the exit check).
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M4-0 | Spike: current MCP Python SDK API for stateless Streamable HTTP, mounting it in FastAPI, and in-memory client testing | M0-2 | S | Notes added to `learnings.md` |
@@ -206,7 +214,7 @@ Tasks:
   - HTTP is recorded with `respx`;
   - the LLM is replaced by a fake client;
   - no test spends money or needs the network.
-- **Config:** `pydantic-settings`; secrets come only from the environment; `.env.example` documents the variables.
+- **Config:** environment variables read in one place per package (`kbserver/settings.py`; no extra dependency); secrets come only from the environment; `.env.example` documents the variables.
 - **Spikes first:** milestones whose libraries move fast (M4 MCP SDK, M6 Gemini SDK) start with a short spike that verifies the current API and records it in `learnings.md`.
 - **Claiming work:** one GitHub issue per task ID. Assign yourself before starting, and list it under "In progress" in `status.md`.
 

@@ -290,3 +290,14 @@ def test_every_result_carries_trust_fields(mini_index: KbIndex) -> None:
         assert entries, type(result).__name__
         for e in entries:
             assert {"level", "reviewed", "as_of"} <= e.keys(), (type(result).__name__, e)
+
+
+def test_pages(mini_index: KbIndex) -> None:
+    entry = mini_index.page("components/data/kv/cachey.md")
+    assert entry.startswith("---\nid: cachey\n"), "entry files are served as written"
+    assert "- [cachey](cachey.md)" in mini_index.page("/components/data/kv/")
+    assert mini_index.build_id in mini_index.page("llms.txt")
+    with pytest.raises(NotFoundError):
+        mini_index.page("components/data/kv/../../../etc/passwd")
+    with pytest.raises(NotFoundError):
+        mini_index.page("")
