@@ -3,7 +3,7 @@ id: reconciliation
 kind: concept
 concept_type: pattern
 level: stub
-reviewed: false
+reviewed: true
 category: pattern
 abstract: Periodically compare your records with an external source of truth (bank, payment provider) and fix mismatches.
 aliases:

@@ -3,7 +3,7 @@
 _Last updated: 2026-12-04. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0 done; M1 done** (scope, taxonomy, facets, 13 cards and 28 grounded concepts approved, `reviewed: true`). Next: M2 `kbcore`. Local Docker skeleton running. Spec in `docs/01–09`; plan in `docs/10-implementation-plan.md` (MVP = M0–M4 at $0 LLM spend). Repo: github.com/vt132/System-design-KB (`main`).
+**M0 done; M1 done** (scope, taxonomy, facets, 13 cards and all 30 concepts approved, `reviewed: true`; `reconciliation` and `log-compaction` are approved `grounded: false` exceptions). Next: M2 `kbcore`. Local Docker skeleton running. Spec in `docs/01–09`; plan in `docs/10-implementation-plan.md` (MVP = M0–M4 at $0 LLM spend). Repo: github.com/vt132/System-design-KB (`main`).
 
 ## Done
 - Design docs 01–10; decision log D1–D30. All questions resolved except **Q5 (public hosting)**.
@@ -25,8 +25,7 @@ _Last updated: 2026-12-04. Keep this under ~60 lines. Replace stale lines; don't
 
 ## Next steps (task IDs from docs/10)
 1. Commit + push; fix anything CI flags; `@dependabot rebase` on PRs #1 and #2.
-2. **Maintainer:** decide on the 2 ungrounded concepts (`reconciliation`, `log-compaction`): approve as `grounded: false`, find grounding, or remove.
-3. **M2-1 → M2-3:** Pydantic models, vocab loader, KB loader (frontmatter via PyYAML). Port the prototype checks (`docs/02` §2.8) into `kbcore/validate`. Cards also use `status.released` and `status.latest_lts`, so add them to the model. Then M2-6 bakes `kb.sqlite` into the image (see the Dockerfile `M2:` comment).
+2. **M2-1 → M2-3:** Pydantic models, vocab loader, KB loader (frontmatter via PyYAML). Port the prototype checks (`docs/02` §2.8) into `kbcore/validate`. Cards also use `status.released` and `status.latest_lts`, so add them to the model. Then M2-6 bakes `kb.sqlite` into the image (see the Dockerfile `M2:` comment).
 
 ## In progress
 - Nothing.
