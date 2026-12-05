@@ -87,6 +87,12 @@ CREATE TABLE provenance (
     PRIMARY KEY (entry_id, ord)
 );
 
+-- Servable text pages: every entry file (as written), generated _index.md files and llms.txt.
+CREATE TABLE pages (
+    path TEXT PRIMARY KEY,             -- relative to the kb root, e.g. components/data/kv/redis.md
+    text TEXT NOT NULL
+);
+
 CREATE TABLE links (
     entry_id TEXT NOT NULL REFERENCES entries(id),
     name     TEXT NOT NULL,

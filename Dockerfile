@@ -32,11 +32,11 @@ RUN /opt/venv/bin/kb build --kb kb --out /opt/kb
 
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE} AS runtime
-ARG KB_BUILD_ID=dev
+ARG KB_REVISION=dev
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    KB_BUILD_ID=${KB_BUILD_ID} \
+    KB_REVISION=${KB_REVISION} \
     KB_INDEX=/opt/kb/kb.sqlite
 
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin kb

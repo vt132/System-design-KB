@@ -34,3 +34,12 @@ Non-obvious gotchas that cost someone time, and how to fix them. Append one date
 ## Agent tooling
 - 2026-12-04 · agents · Claude Code reads `AGENTS.md` natively only when no `CLAUDE.md` exists → our `CLAUDE.md` imports it with `@AGENTS.md`. Avoid symlinks: Windows contributors often have them disabled.
 - 2026-12-04 · agents · Grok Build reads `AGENTS.md` and `CLAUDE.md` but not `GROK.md`; Cursor ignores plain `.md` files in `.cursor/rules/` → keep shared rules in `AGENTS.md`, not in tool rule folders.
+
+## MCP Python SDK (spike M4-0, mcp 2.3.0)
+- 2026-12-04 · mcp · mcp 2.x renamed `FastMCP` to `MCPServer` (`from mcp.server import MCPServer`); importing `mcp.server.fastmcp` raises with a migration hint. Most v1 tutorials no longer apply.
+- 2026-12-04 · mcp · Stateless HTTP: `server.streamable_http_app(streamable_http_path="/mcp", stateless_http=True, json_response=True, transport_security=...)` returns a Starlette app. When you mount it in FastAPI, run `server.session_manager.run()` in FastAPI's lifespan (mounted sub-app lifespans don't run). Mount it at `"/"` **after** the FastAPI routes: mounting at `/mcp` with path `/` makes `/mcp` 307-redirect to `/mcp/`.
+- 2026-12-04 · mcp · `TransportSecuritySettings(allowed_hosts=[...])` rejects other Host headers with 421 (DNS-rebinding protection). TestClient sends `Host: testserver`.
+- 2026-12-04 · mcp · Tools: a Pydantic return type becomes `outputSchema` + `structured_content`, and the text content is its JSON. `raise ToolError(msg)` gives `is_error=True` with the message; any other exception gives a generic "Error executing tool X" (no leak). Argument validation errors come back as `is_error` results, not protocol errors.
+- 2026-12-04 · mcp · Tests: `async with mcp.Client(server) as c:` connects in-process (no network); `c.call_tool(...)` returns a `CallToolResult` with snake_case fields (`structured_content`, `is_error`). Raw JSON-RPC POSTs to a stateless JSON-response server work without `initialize`.
+- 2026-12-04 · mcp · A `contextvars.ContextVar` set by ASGI middleware is visible inside tool functions over stateless HTTP; `Context.request_context.request` is also the Starlette `Request`. Resource template `kb://{+path}` matches paths with slashes; `{path*}` is rejected.
+- 2026-12-04 · mcp · stdio transport: stdout is the protocol channel, so any logging (e.g. the demand log) must go to stderr.

@@ -7,7 +7,7 @@ services:
     build:
       context: .
       args:
-        KB_BUILD_ID: ${KB_BUILD_ID:-local}
+        KB_REVISION: ${KB_REVISION:-local}
     image: system-design-kb:local
     ports:
       - "127.0.0.1:8080:8080" # bound to localhost only

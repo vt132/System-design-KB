@@ -731,6 +731,19 @@ class KbIndex:
             excluded=sorted(excluded, key=lambda x: x.id),
         )
 
+    # ---------------------------------------------------------------------------------- pages
+
+    def page(self, path: str) -> str:
+        """Raw text of an entry file, a generated `_index.md` or `llms.txt`, by kb-relative path.
+        A directory path ("components/data/") means its `_index.md`."""
+        path = path.strip().lstrip("/")
+        if path == "" or path.endswith("/"):
+            path += "_index.md"
+        rows = self._q("SELECT text FROM pages WHERE path = ?", (path,))
+        if not rows:
+            raise NotFoundError(path)
+        return str(rows[0][0])
+
     # -------------------------------------------------------------------------------- related
 
     def related(self, entry_id: str, relation: str | None = None) -> RelatedResult:
