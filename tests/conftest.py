@@ -1,10 +1,14 @@
 """Shared fixtures: a writable copy of tests/fixtures/mini_kb for each test."""
 
+import os
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+
+# Never load a developer's real .env (API keys, budget) into the test process.
+os.environ["KB_DOTENV"] = ""
 
 from kbcore.build import build_all
 from kbcore.query import KbIndex

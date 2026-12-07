@@ -10,6 +10,7 @@ from typing import Annotated
 
 import typer
 
+from kbcli.dotenv import load_dotenv
 from kbcore import __version__
 from kbcore.build import BuildError, build_all
 from kbcore.evals import DEFAULT_TOLERANCE, check_gate, run_evals, write_report
@@ -37,7 +38,8 @@ def _print_issues(issues: list[Issue]) -> None:
 
 @app.callback()
 def main() -> None:
-    """System Design KB tools."""
+    """System Design KB tools. Settings and keys can also come from a `.env` file."""
+    load_dotenv()
 
 
 @app.command()

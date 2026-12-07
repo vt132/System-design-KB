@@ -6,7 +6,9 @@ After the call the row is *settled* with the real usage. Reserved rows count unt
 released, so an in-flight batch or a crash can never hide spending. Provider billing can lag;
 this ledger cannot.
 
-The default budget is $0: nothing is spent until KB_LLM_MONTHLY_BUDGET_USD is set.
+The default budget is $0: nothing is spent until KB_LLM_MONTHLY_BUDGET_USD is set. A budget above
+HARD_CEILING_USD is refused, so a typo in the environment can't raise spending; raising the ceiling
+is a reviewed code change (D32).
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from kbingest.state import utcnow
+
+HARD_CEILING_USD = 9.0  # D32: maintainer's monthly limit; the AI Studio billing cap is a second net
 
 # docs/05 §5.6 starting split (to be tuned): update / promote / discover / triage.
 DEFAULT_SPLIT: dict[str, float] = {
@@ -72,8 +76,11 @@ class Ledger:
         split: Mapping[str, float] = DEFAULT_SPLIT,
         now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
     ) -> None:
-        if monthly_budget_usd < 0:
-            raise LedgerError("the monthly budget can't be negative")
+        if not 0 <= monthly_budget_usd <= HARD_CEILING_USD:
+            raise LedgerError(
+                f"monthly budget ${monthly_budget_usd} is outside $0..${HARD_CEILING_USD:g} "
+                "(the ceiling is set in code, D32)"
+            )
         if any(not 0 <= s <= 1 for s in split.values()) or sum(split.values()) > 1.0 + 1e-9:
             raise LedgerError(f"queue shares must be 0..1 and add up to at most 1: {dict(split)}")
         self.con = con

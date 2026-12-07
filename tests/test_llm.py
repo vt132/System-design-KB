@@ -93,9 +93,16 @@ def test_release_and_month_boundary(con: sqlite3.Connection) -> None:
     assert ledger(con, 1.0).spent("triage") == 0
 
 
+def test_budget_ceiling_in_code(con: sqlite3.Connection) -> None:
+    """D32: a typo like 90 in KB_LLM_MONTHLY_BUDGET_USD must not raise the $9 limit."""
+    assert Ledger.from_env(con, {"KB_LLM_MONTHLY_BUDGET_USD": "9"}).budget == 9.0
+    with pytest.raises(LedgerError, match="outside"):
+        Ledger.from_env(con, {"KB_LLM_MONTHLY_BUDGET_USD": "90"})
+
+
 def test_bad_budget_configuration() -> None:
-    with pytest.raises(LedgerError):
-        Ledger(sqlite3.connect(":memory:"), 10, {"a": 0.7, "b": 0.6})
+    with pytest.raises(LedgerError, match="add up to at most 1"):
+        Ledger(sqlite3.connect(":memory:"), 5, {"a": 0.7, "b": 0.6})
     with pytest.raises(LedgerError):
         Ledger.from_env(sqlite3.connect(":memory:"), {"KB_LLM_MONTHLY_BUDGET_USD": "ten"})
 
