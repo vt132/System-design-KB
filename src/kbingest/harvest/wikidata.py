@@ -12,8 +12,7 @@ from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urlencode
 
-from kbingest.fetch.client import Fetcher
-from kbingest.harvest.base import Mention
+from kbingest.harvest.base import Mention, MentionHarvester
 
 SOURCE = "wikidata"
 ENDPOINT = "https://query.wikidata.org/sparql"
@@ -85,8 +84,13 @@ def parse(class_qid: str, payload: str) -> Iterator[Mention]:
         )
 
 
-def harvest(fetcher: Fetcher) -> Iterator[Mention]:
-    for qid in CLASSES:
-        url = ENDPOINT + "?" + urlencode({"query": query_for(qid), "format": "json"})
-        res = fetcher.get(url, api=True, headers={"accept": "application/sparql-results+json"})
-        yield from parse(qid, res.text)
+class WikidataHarvester(MentionHarvester):
+    """One SPARQL query per class in CLASSES."""
+
+    source = SOURCE
+
+    def items(self) -> Iterator[Mention]:
+        accept = {"accept": "application/sparql-results+json"}
+        for qid in CLASSES:
+            url = ENDPOINT + "?" + urlencode({"query": query_for(qid), "format": "json"})
+            yield from parse(qid, self.fetcher.get(url, api=True, headers=accept).text)

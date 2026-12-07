@@ -8,8 +8,7 @@ from typing import Any
 
 import yaml
 
-from kbingest.fetch.client import Fetcher
-from kbingest.harvest.base import Mention
+from kbingest.harvest.base import Mention, MentionHarvester
 
 SOURCE = "cncf"
 URL = "https://raw.githubusercontent.com/cncf/landscape/master/landscape.yml"
@@ -54,5 +53,8 @@ def parse(text: str) -> Iterator[Mention]:
                 )
 
 
-def harvest(fetcher: Fetcher) -> Iterator[Mention]:
-    yield from parse(fetcher.get(URL, api=True).text)
+class CncfHarvester(MentionHarvester):
+    source = SOURCE
+
+    def items(self) -> Iterator[Mention]:
+        yield from parse(self.fetcher.get(URL, api=True).text)

@@ -4,7 +4,6 @@ Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, sco
 """
 
 import dataclasses
-import functools
 import re
 from pathlib import Path
 from typing import Annotated
@@ -225,32 +224,22 @@ def ingest_harvest(
 ) -> None:
     """Collect candidates from the free sources into the state DB ($0, no LLM)."""
     from kbingest.fetch.client import Fetcher
-    from kbingest.harvest import HOST_INTERVALS, SOURCES
-    from kbingest.harvest.base import record_run
-    from kbingest.harvest.catalogs import harvest_catalogs
+    from kbingest.harvest import CATALOGS, HOST_INTERVALS, SOURCES, harvesters_for
     from kbingest.state import connect
 
-    wanted = sources or [*SOURCES, "catalogs"]
-    unknown = [s for s in wanted if s not in SOURCES and s != "catalogs"]
+    wanted = sources or [*SOURCES, CATALOGS]
+    unknown = [s for s in wanted if s not in SOURCES and s != CATALOGS]
     if unknown:
         typer.echo(f"unknown source(s): {', '.join(unknown)}", err=True)
         raise typer.Exit(code=2)
     con = connect(state)
     failed = False
     with Fetcher(con, host_intervals=HOST_INTERVALS) as fetcher:
-        for name in wanted:
-            if name == "catalogs":
-                counts = harvest_catalogs(fetcher, con, kb)
-                for cid, n in counts.items():
-                    typer.echo(f"catalog:{cid}: {'failed' if n < 0 else f'{n} items'}")
-                failed |= any(n < 0 for n in counts.values())
-                continue
-            harvest = SOURCES[name]
+        for harvester in harvesters_for(wanted, fetcher, kb):
             try:
-                n = record_run(con, name, functools.partial(harvest, fetcher))
-                typer.echo(f"{name}: {n} mentions")
-            except Exception as exc:
-                typer.echo(f"{name}: failed: {type(exc).__name__}: {exc}", err=True)
+                typer.echo(f"{harvester.source}: {harvester.run(con)} items")
+            except Exception as exc:  # one failed source must not stop the others
+                typer.echo(f"{harvester.source}: failed: {type(exc).__name__}: {exc}", err=True)
                 failed = True
     con.close()
     if failed:

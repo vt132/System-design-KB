@@ -12,8 +12,7 @@ from typing import Any
 
 import yaml
 
-from kbingest.fetch.client import Fetcher
-from kbingest.harvest.base import Mention
+from kbingest.harvest.base import Mention, MentionHarvester
 
 SOURCE = "awesome-selfhosted"
 URL = (
@@ -66,5 +65,8 @@ def parse_tarball(body: bytes) -> Iterator[Mention]:
                     yield mention
 
 
-def harvest(fetcher: Fetcher) -> Iterator[Mention]:
-    yield from parse_tarball(fetcher.get(URL, api=True).body)
+class AwesomeSelfhostedHarvester(MentionHarvester):
+    source = SOURCE
+
+    def items(self) -> Iterator[Mention]:
+        yield from parse_tarball(self.fetcher.get(URL, api=True).body)

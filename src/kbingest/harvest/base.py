@@ -1,6 +1,7 @@
-"""Shared harvester pieces: the Mention record, identity normalisation, run bookkeeping.
+"""Shared harvester pieces: identity normalisation, the Mention record, and the Harvester base
+class that stores items and records every run.
 
-A harvester turns one source into Mentions: facts and names only. Descriptions are never stored,
+A harvester turns one source into items: facts and names only. Descriptions are never stored,
 because registries are for discovery only (docs/06 §6.1 rule 5).
 """
 
@@ -8,11 +9,13 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Callable, Iterable
+from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from kbingest.fetch.client import Fetcher
 from kbingest.state import utcnow
 
 _GITHUB = re.compile(
@@ -42,6 +45,24 @@ def homepage_id(url: str | None) -> str | None:
     host = parts.hostname.lower().removeprefix("www.")
     path = parts.path.rstrip("/").lower()
     return host + path
+
+
+def host_of(url: str | None) -> str:
+    """Lowercased host without `www.` ("" when there is none)."""
+    host = urlsplit(url or "").hostname or ""
+    return host.lower().removeprefix("www.")
+
+
+def repo_key(url: str | None) -> str | None:
+    """Identity key for a GitHub repo: `gh:owner/repo`."""
+    repo = github_repo(url)
+    return "gh:" + repo.removeprefix("https://github.com/") if repo else None
+
+
+def web_key(url: str | None) -> str | None:
+    """Identity key for an exact homepage: `web:host/path` (see `homepage_id`)."""
+    home = homepage_id(url)
+    return "web:" + home if home else None
 
 
 class Mention(BaseModel):
@@ -98,39 +119,64 @@ class Mention(BaseModel):
 _COLUMNS = list(Mention.model_fields)
 
 
-def record_run(
-    con: sqlite3.Connection, source: str, harvest: Callable[[], Iterable[Mention]]
-) -> int:
-    """Run one harvester and store its mentions; returns how many. A failed run is recorded and
-    re-raised; mentions from earlier runs of the source are kept."""
-    run_id = con.execute(
-        "INSERT INTO harvest_runs (source, started_at, status) VALUES (?, ?, 'running')",
-        (source, utcnow()),
-    ).lastrowid
-    count = 0
-    try:
-        con.execute("BEGIN")
-        for m in harvest():
-            values = [getattr(m, c) for c in _COLUMNS]
-            placeholders = ", ".join("?" * (len(_COLUMNS) + 2))
-            updates = ", ".join(f"{c}=excluded.{c}" for c in [*_COLUMNS[2:], "run_id", "seen_at"])
-            con.execute(
-                f"INSERT INTO mentions ({', '.join(_COLUMNS)}, run_id, seen_at) "
-                f"VALUES ({placeholders}) "
-                f"ON CONFLICT(source, source_key) DO UPDATE SET {updates}",
-                [*values, run_id, utcnow()],
-            )
-            count += 1
-        con.execute("COMMIT")
-    except Exception as exc:
-        con.execute("ROLLBACK")
-        con.execute(
-            "UPDATE harvest_runs SET status='failed', finished_at=?, error=? WHERE id=?",
-            (utcnow(), f"{type(exc).__name__}: {exc}"[:500], run_id),
+class Harvester[T](ABC):
+    """One source. Subclasses say what to fetch and parse (`items`) and how to keep an item
+    (`store`); `run` does the rest: one transaction per run, recorded in `harvest_runs`.
+
+    A failed run is rolled back and recorded as `failed`, then re-raised: the items from the
+    source's last good run stay in place.
+    """
+
+    source: str
+
+    def __init__(self, fetcher: Fetcher) -> None:
+        self.fetcher = fetcher
+
+    @abstractmethod
+    def items(self) -> Iterator[T]:
+        """Fetch and parse the source."""
+
+    @abstractmethod
+    def store(self, con: sqlite3.Connection, item: T, run_id: int, now: str) -> None:
+        """Insert or update one item (inside the run's transaction)."""
+
+    def run(self, con: sqlite3.Connection) -> int:
+        """Harvest, store and record one run; returns the number of items stored."""
+        cur = con.execute(
+            "INSERT INTO harvest_runs (source, started_at, status) VALUES (?, ?, 'running')",
+            (self.source, utcnow()),
         )
-        raise
-    con.execute(
-        "UPDATE harvest_runs SET status='ok', finished_at=?, mentions=? WHERE id=?",
-        (utcnow(), count, run_id),
+        run_id = int(cur.lastrowid or 0)
+        now, count = utcnow(), 0
+        try:
+            con.execute("BEGIN")
+            for item in self.items():
+                self.store(con, item, run_id, now)
+                count += 1
+            con.execute("COMMIT")
+        except Exception as exc:
+            con.execute("ROLLBACK")
+            con.execute(
+                "UPDATE harvest_runs SET status='failed', finished_at=?, error=? WHERE id=?",
+                (utcnow(), f"{type(exc).__name__}: {exc}"[:500], run_id),
+            )
+            raise
+        con.execute(
+            "UPDATE harvest_runs SET status='ok', finished_at=?, mentions=? WHERE id=?",
+            (utcnow(), count, run_id),
+        )
+        return count
+
+
+class MentionHarvester(Harvester[Mention]):
+    """A candidate source: its items are Mentions, kept in the `mentions` table."""
+
+    _UPSERT = (
+        f"INSERT INTO mentions ({', '.join(_COLUMNS)}, run_id, seen_at) "
+        f"VALUES ({', '.join('?' * (len(_COLUMNS) + 2))}) "
+        "ON CONFLICT(source, source_key) DO UPDATE SET "
+        + ", ".join(f"{c}=excluded.{c}" for c in [*_COLUMNS[2:], "run_id", "seen_at"])
     )
-    return count
+
+    def store(self, con: sqlite3.Connection, item: Mention, run_id: int, now: str) -> None:
+        con.execute(self._UPSERT, [*(getattr(item, c) for c in _COLUMNS), run_id, now])

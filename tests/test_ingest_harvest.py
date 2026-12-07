@@ -5,7 +5,7 @@ import io
 import json
 import sqlite3
 import tarfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import httpx
@@ -19,8 +19,14 @@ from kbingest.candidates.score import Signals, importance, rebuild_candidates
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import sanitize_html, sanitize_markdown
 from kbingest.harvest import awesome_selfhosted, cncf, github, wikidata
-from kbingest.harvest.base import Mention, github_repo, homepage_id, record_run
-from kbingest.harvest.catalogs import fetch_index, grounding_report, item_links
+from kbingest.harvest.base import Mention, MentionHarvester, github_repo, homepage_id
+from kbingest.harvest.catalogs import (
+    CatalogHarvester,
+    current_items,
+    fetch_index,
+    grounding_report,
+    item_links,
+)
 from kbingest.report import render
 from kbingest.state import connect
 from tests.conftest import Editor
@@ -37,8 +43,19 @@ def con(tmp_path: Path) -> sqlite3.Connection:
     return connect(tmp_path / "state.sqlite")
 
 
+class StaticHarvester(MentionHarvester):
+    """A source whose items are given: exercises Harvester.run without fetching anything."""
+
+    def __init__(self, source: str, mentions: Iterable[Mention]) -> None:
+        self.source = source
+        self._mentions = mentions
+
+    def items(self) -> Iterator[Mention]:
+        yield from self._mentions
+
+
 def store(con: sqlite3.Connection, source: str, mentions: list[Mention]) -> None:
-    record_run(con, source, lambda: iter(mentions))
+    StaticHarvester(source, mentions).run(con)
 
 
 # ------------------------------------------------------------------------------ identity
@@ -187,14 +204,14 @@ def test_github_pagination_and_fields(
         return httpx.Response(200, json=next(pages))
 
     with Fetcher(con, transport=httpx.MockTransport(handler), sleep=lambda s: None) as f:
-        out = list(github.harvest(f, token="t0ken"))
+        out = list(github.GitHubHarvester(f, token="t0ken").items())
     assert [x.name for x in out] == ["a", "b"]
     assert calls[1]["variables"]["after"] == "c1"  # type: ignore[index]
     assert out[0].license is None, "NOASSERTION is not a licence"
     assert out[0].kb_category == "data/kv" and out[0].homepage is None
     with pytest.raises(github.GitHubTokenMissing):
         monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-        list(github.harvest(f))
+        list(github.GitHubHarvester(f).items())
 
 
 def test_failed_run_keeps_the_previous_mentions(con: sqlite3.Connection) -> None:
@@ -205,7 +222,7 @@ def test_failed_run_keeps_the_previous_mentions(con: sqlite3.Connection) -> None
         raise RuntimeError("source down")
 
     with pytest.raises(RuntimeError):
-        record_run(con, "cncf", broken)
+        StaticHarvester("cncf", broken()).run(con)
     assert con.execute("SELECT source_key FROM mentions").fetchall() == [("a",)]
     assert con.execute("SELECT status, error FROM harvest_runs ORDER BY id").fetchall() == [
         ("ok", None), ("failed", "RuntimeError: source down")
@@ -256,6 +273,30 @@ def test_catalog_readme_spelling_fallback(con: sqlite3.Connection) -> None:
         with pytest.raises(FetchError) as err:
             fetch_index(f, missing)
     assert err.value.status == 404
+
+
+def test_catalog_harvester_run(con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
+    cat = ConceptSource(
+        id="c", title="C", url="https://cat.example/p/", license="x", usage="reference"
+    )
+    pages = iter(
+        ['<a href="/p/saga">Saga</a><a href="/p/cqrs">CQRS</a>', '<a href="/p/saga">Saga</a>']
+    )
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text=next(pages))
+
+    stamps = iter(["t0", "t1", "t2", "t3", "t4", "t5"])
+    monkeypatch.setattr("kbingest.harvest.base.utcnow", lambda: next(stamps))
+    with Fetcher(con, transport=httpx.MockTransport(handler), sleep=lambda s: None) as f:
+        harvester = CatalogHarvester(f, cat)
+        assert (harvester.source, harvester.run(con), harvester.run(con)) == ("catalog:c", 2, 1)
+    rows = con.execute("SELECT item, first_seen, last_seen FROM catalog_items ORDER BY item")
+    # one timestamp per run (t1, t4); CQRS was not listed by the second run
+    assert rows.fetchall() == [("CQRS", "t1", "t1"), ("Saga", "t1", "t4")]
+    assert current_items(con) == {"c": [("Saga", "https://cat.example/p/saga")]}
 
 
 def test_grounding_report(con: sqlite3.Connection, mini_kb: Path, edit: Editor) -> None:

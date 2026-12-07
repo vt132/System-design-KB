@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from kbcore.query import normalise_term
-from kbingest.harvest.base import Mention, homepage_id
+from kbingest.harvest.base import Mention, repo_key, web_key
 
 SOURCE_ORDER = ("cncf", "wikidata", "awesome-selfhosted", "github")  # tie-break for names
 MATURITY_RANK = {"graduated": 3, "incubating": 2, "sandbox": 1}
@@ -49,13 +49,10 @@ class _UnionFind:
 
 
 def _ids(m: Mention) -> list[str]:
-    ids = []
-    if m.repo_url:
-        ids.append("gh:" + m.repo_url.removeprefix("https://github.com/"))
-    if m.wikidata_qid:
-        ids.append("wd:" + m.wikidata_qid)
-    if not m.repo_url and (h := homepage_id(m.homepage)):
-        ids.append("web:" + h)
+    qid = f"wd:{m.wikidata_qid}" if m.wikidata_qid else None
+    ids = [k for k in (repo_key(m.repo_url), qid) if k]
+    if not m.repo_url and (web := web_key(m.homepage)):
+        ids.append(web)
     return ids
 
 
@@ -106,10 +103,10 @@ def group_mentions(mentions: list[Mention]) -> list[Group]:
     # A repo-less homepage joins the repo group that uses it, if that group is unique.
     repo_groups_by_home: dict[str, set[str]] = defaultdict(set)
     for m, ids in keyed:
-        if m.repo_url and (h := homepage_id(m.homepage)):
+        if m.repo_url and (h := web_key(m.homepage)):
             repo_groups_by_home[h].add(uf.find(ids[0]))
     for m, ids in keyed:
-        h = homepage_id(m.homepage)
+        h = web_key(m.homepage)
         if not m.repo_url and h:
             roots = {uf.find(r) for r in repo_groups_by_home.get(h, set())}
             if len(roots) == 1:

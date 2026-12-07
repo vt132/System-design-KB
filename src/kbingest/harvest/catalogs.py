@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -23,8 +23,7 @@ from kbcore.query import normalise_term
 from kbcore.vocab import ConceptSource, load_vocab
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import Link, Sanitized, sanitize_html, sanitize_markdown
-from kbingest.harvest.base import github_repo
-from kbingest.state import utcnow
+from kbingest.harvest.base import Harvester, github_repo, homepage_id, host_of
 
 _NOISE = re.compile(
     r"^(?:click|here|pdf|download|edit|sign in|log ?in|next|previous|back|home|more|"
@@ -68,7 +67,7 @@ def in_scope(source: ConceptSource, url: str) -> bool:
     base = urlsplit(source.url)
     base_dir = base.path if base.path.endswith("/") else base.path.rsplit("/", 1)[0] + "/"
     return (
-        (u.hostname or "").removeprefix("www.") == (base.hostname or "").removeprefix("www.")
+        host_of(url) == host_of(source.url)
         and u.path.startswith(base_dir)
         and u.path.rstrip("/") != base.path.rstrip("/")
         and not u.fragment
@@ -76,9 +75,8 @@ def in_scope(source: ConceptSource, url: str) -> bool:
 
 
 def _url_key(url: str) -> str:
-    u = urlsplit(url)
-    host = (u.hostname or "").removeprefix("www.")
-    return f"{host}{u.path.rstrip('/')}#{u.fragment}".lower()
+    """Comparable form of an item URL: the homepage identity plus the in-page anchor."""
+    return f"{homepage_id(url) or url.lower()}#{urlsplit(url).fragment.lower()}"
 
 
 def item_links(source: ConceptSource, page: Sanitized) -> list[Link]:
@@ -96,46 +94,38 @@ def item_links(source: ConceptSource, page: Sanitized) -> list[Link]:
     return out
 
 
-def harvest_catalogs(
-    fetcher: Fetcher, con: sqlite3.Connection, kb_root: Path, only: Iterable[str] = ()
-) -> dict[str, int]:
-    """Harvest every `harvest: auto` catalog (or only the given ids); returns items per catalog."""
-    wanted = set(only)
-    counts: dict[str, int] = {}
-    for source in load_vocab(kb_root).concept_sources.values():
-        if source.harvest != "auto" or (wanted and source.id not in wanted):
-            continue
-        run_id = con.execute(
-            "INSERT INTO harvest_runs (source, started_at, status) VALUES (?, ?, 'running')",
-            (f"catalog:{source.id}", utcnow()),
-        ).lastrowid
-        try:
-            text, markdown = fetch_index(fetcher, source)
-            page = (sanitize_markdown if markdown else sanitize_html)(text, source.url)
-            items = item_links(source, page)
-        except Exception as exc:
-            con.execute(
-                "UPDATE harvest_runs SET status='failed', finished_at=?, error=? WHERE id=?",
-                (utcnow(), f"{type(exc).__name__}: {exc}"[:500], run_id),
-            )
-            counts[source.id] = -1
-            continue
-        now = utcnow()
-        con.execute("BEGIN")
-        for link in items:
-            con.execute(
-                "INSERT INTO catalog_items (catalog, item, url, first_seen, last_seen) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(catalog, url, item) "
-                "DO UPDATE SET last_seen = excluded.last_seen",
-                (source.id, link.text, link.url, now, now),
-            )
+class CatalogHarvester(Harvester[Link]):
+    """One anchor catalog: its index page's item names and URLs go to `catalog_items`."""
+
+    def __init__(self, fetcher: Fetcher, catalog: ConceptSource) -> None:
+        super().__init__(fetcher)
+        self.catalog = catalog
+        self.source = f"catalog:{catalog.id}"
+
+    def items(self) -> Iterator[Link]:
+        text, markdown = fetch_index(self.fetcher, self.catalog)
+        page = (sanitize_markdown if markdown else sanitize_html)(text, self.catalog.url)
+        yield from item_links(self.catalog, page)
+
+    def store(self, con: sqlite3.Connection, item: Link, run_id: int, now: str) -> None:
         con.execute(
-            "UPDATE harvest_runs SET status='ok', finished_at=?, mentions=? WHERE id=?",
-            (now, len(items), run_id),
+            "INSERT INTO catalog_items (catalog, item, url, first_seen, last_seen) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(catalog, url, item) "
+            "DO UPDATE SET last_seen = excluded.last_seen",
+            (self.catalog.id, item.text, item.url, now, now),
         )
-        con.execute("COMMIT")
-        counts[source.id] = len(items)
-    return counts
+
+
+def catalog_harvesters(
+    fetcher: Fetcher, kb_root: Path, only: Iterable[str] = ()
+) -> list[CatalogHarvester]:
+    """A harvester per `harvest: auto` catalog in concept-sources.yaml (or only the given ids)."""
+    wanted = set(only)
+    return [
+        CatalogHarvester(fetcher, source)
+        for source in load_vocab(kb_root).concept_sources.values()
+        if source.harvest == "auto" and (not wanted or source.id in wanted)
+    ]
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,8 @@ Used by both transports: stateless Streamable HTTP (mounted in `kbserver.app`) a
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
 from typing import Annotated
 
 from mcp.server import MCPServer
@@ -52,8 +54,18 @@ READ_ONLY = ToolAnnotations(
 FacetArg = dict[str, str | list[str]]
 
 
-def _tool_error(exc: QueryError) -> ToolError:
-    return ToolError(str(exc))
+def _tool_errors[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Report invalid requests (unknown id, facet, category, ...) as MCP tool errors with the
+    query layer's helpful message; anything else stays a generic error (no internals leak)."""
+
+    @functools.wraps(fn)  # keeps the name, docstring and signature the SDK builds the schema from
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return fn(*args, **kwargs)
+        except QueryError as exc:
+            raise ToolError(str(exc)) from None
+
+    return wrapper
 
 
 def build_mcp(service: KbService) -> MCPServer:
@@ -65,6 +77,7 @@ def build_mcp(service: KbService) -> MCPServer:
     )
 
     @mcp.tool(annotations=READ_ONLY)
+    @_tool_errors
     def kb_tree(
         path: Annotated[
             str,
@@ -80,12 +93,10 @@ def build_mcp(service: KbService) -> MCPServer:
         Each node lists its own entries. For a component category the result also lists the
         allowed facets and values, which are the inputs kb_match and kb_search filters accept.
         """
-        try:
-            return service.tree(path, depth)
-        except QueryError as exc:
-            raise _tool_error(exc) from None
+        return service.tree(path, depth)
 
     @mcp.tool(annotations=READ_ONLY)
+    @_tool_errors
     def kb_tag(
         term: Annotated[str, Field(description='A keyword, alias or acronym, e.g. "EDA", "DLQ".')],
     ) -> Framed[TagResult]:
@@ -93,12 +104,10 @@ def build_mcp(service: KbService) -> MCPServer:
         typos (`match` says which). For a concept, also returns its related concepts and the
         components tagged with it, grouped by category. `match: "none"` comes with suggestions.
         """
-        try:
-            return service.tag(term)
-        except QueryError as exc:
-            raise _tool_error(exc) from None
+        return service.tag(term)
 
     @mcp.tool(annotations=READ_ONLY)
+    @_tool_errors
     def kb_search(
         query: Annotated[str, Field(description="Free text; may be empty when filtering.")] = "",
         kind: Annotated[str | None, Field(description='"component" or "concept".')] = None,
@@ -121,12 +130,10 @@ def build_mcp(service: KbService) -> MCPServer:
         score. All filters are hard. With an empty query, lists every entry that passes the
         filters. Returns summaries; call kb_get for content.
         """
-        try:
-            return service.search(query, kind, category, tags, facets, limit)
-        except QueryError as exc:
-            raise _tool_error(exc) from None
+        return service.search(query, kind, category, tags, facets, limit)
 
     @mcp.tool(annotations=READ_ONLY)
+    @_tool_errors
     def kb_get(
         id: Annotated[str, Field(description='Entry id, e.g. "postgres" or "outbox".')],
         sections: Annotated[
@@ -141,12 +148,10 @@ def build_mcp(service: KbService) -> MCPServer:
         provenance (sources and their dates), and the text of all or selected sections.
         `available_sections` lists what the entry has. Unknown ids come with suggestions.
         """
-        try:
-            return service.get(id, sections)
-        except QueryError as exc:
-            raise _tool_error(exc) from None
+        return service.get(id, sections)
 
     @mcp.tool(annotations=READ_ONLY)
+    @_tool_errors
     def kb_compare(
         ids: Annotated[list[str], Field(min_length=1, max_length=10)],
         facets: Annotated[
@@ -154,12 +159,10 @@ def build_mcp(service: KbService) -> MCPServer:
         ] = None,
     ) -> Framed[CompareResult]:
         """Side-by-side facet table for up to 10 entries, from frontmatter facts only."""
-        try:
-            return service.compare(ids, facets)
-        except QueryError as exc:
-            raise _tool_error(exc) from None
+        return service.compare(ids, facets)
 
     @mcp.tool(annotations=READ_ONLY)
+    @_tool_errors
     def kb_match(
         category: Annotated[
             str, Field(description='Component category, e.g. "messaging/broker" or "messaging".')
@@ -180,12 +183,10 @@ def build_mcp(service: KbService) -> MCPServer:
         """Rank the components in a category (with subcategories) against facet constraints.
         Get the category's facet names and allowed values from kb_tree first.
         """
-        try:
-            return service.match(category, must, prefer, limit)
-        except QueryError as exc:
-            raise _tool_error(exc) from None
+        return service.match(category, must, prefer, limit)
 
     @mcp.tool(annotations=READ_ONLY)
+    @_tool_errors
     def kb_related(
         id: Annotated[str, Field(description="Entry id.")],
         relation: Annotated[
@@ -199,10 +200,7 @@ def build_mcp(service: KbService) -> MCPServer:
         """Graph neighbours of an entry. `out` edges are stated by this entry (its tags,
         alternatives, ...); `in` edges point at it (e.g. components tagged with a concept).
         """
-        try:
-            return service.related(id, relation)
-        except QueryError as exc:
-            raise _tool_error(exc) from None
+        return service.related(id, relation)
 
     @mcp.resource(
         "kb://{+path}",

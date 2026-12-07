@@ -24,7 +24,7 @@ from kbcore.loader import load_kb
 from kbcore.models import Component
 from kbcore.query import normalise_term
 from kbingest.candidates.dedupe import MATURITY_RANK, Group, group_mentions, latest_mentions
-from kbingest.harvest.base import github_repo, homepage_id
+from kbingest.harvest.base import repo_key, web_key
 
 W_STARS, W_RECENCY, W_SOURCES, W_MATURITY, W_AGE = 1.0, 1.5, 1.5, 1.0, 0.5
 PENALTY_ARCHIVED, PENALTY_FORK = 3.0, 2.0
@@ -88,6 +88,10 @@ def importance(s: Signals, now: dt.datetime) -> float:
     return round(score, 3)
 
 
+def _name_key(name: str) -> str:
+    return "name:" + normalise_term(name)
+
+
 def kb_identities(kb_root: Path) -> dict[str, str]:
     """Identity keys of existing component entries -> entry id (repo, homepage, names)."""
     out: dict[str, str] = {}
@@ -95,23 +99,18 @@ def kb_identities(kb_root: Path) -> dict[str, str]:
         e = d.entry
         if not isinstance(e, Component):
             continue
-        if repo := github_repo(e.links.get("repo")):
-            out["gh:" + repo.removeprefix("https://github.com/")] = e.id
-        if home := homepage_id(e.links.get("homepage")):
-            out["web:" + home] = e.id
+        for key in (repo_key(e.links.get("repo")), web_key(e.links.get("homepage"))):
+            if key:
+                out[key] = e.id
         for name in (e.id, *e.aliases):
-            out["name:" + normalise_term(name)] = e.id
+            out[_name_key(name)] = e.id
     return out
 
 
 def match_kb(g: Group, kb: dict[str, str]) -> str | None:
-    keys = []
-    for m in g.mentions:
-        if m.repo_url:
-            keys.append("gh:" + m.repo_url.removeprefix("https://github.com/"))
-        if h := homepage_id(m.homepage):
-            keys.append("web:" + h)
-    keys += ["name:" + normalise_term(m.name) for m in g.mentions]
+    """The KB entry with the same repo or homepage, else the same name."""
+    keys = [k for m in g.mentions for k in (repo_key(m.repo_url), web_key(m.homepage)) if k]
+    keys += [_name_key(m.name) for m in g.mentions]
     return next((kb[k] for k in keys if k in kb), None)
 
 

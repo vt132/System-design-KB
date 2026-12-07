@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from kbingest.fetch.client import Fetcher
-from kbingest.harvest.base import Mention
+from kbingest.harvest.base import Mention, MentionHarvester
 
 SOURCE = "github"
 ENDPOINT = "https://api.github.com/graphql"
@@ -98,20 +98,28 @@ def parse(category: str, topic: str, payload: dict[str, Any]) -> Iterator[Mentio
         )
 
 
-def harvest(fetcher: Fetcher, token: str | None = None) -> Iterator[Mention]:
-    token = token or os.environ.get("GITHUB_TOKEN")
-    if not token:
-        raise GitHubTokenMissing("set GITHUB_TOKEN (a read-only token is enough)")
-    headers = {"authorization": f"bearer {token}"}
-    for category, topics in TOPICS.items():
-        for topic in topics:
-            after: str | None = None
-            for _ in range(MAX_PAGES):
-                variables = {"q": search_query(topic), "first": PAGE_SIZE, "after": after}
-                res = fetcher.post_json(ENDPOINT, {"query": QUERY, "variables": variables}, headers)
-                payload = json.loads(res.text)
-                yield from parse(category, topic, payload)
-                info = payload["data"]["search"]["pageInfo"]
-                if not info["hasNextPage"]:
-                    break
-                after = info["endCursor"]
+class GitHubHarvester(MentionHarvester):
+    """Repository search per topic in TOPICS, up to MAX_PAGES pages each."""
+
+    source = SOURCE
+
+    def __init__(self, fetcher: Fetcher, token: str | None = None) -> None:
+        super().__init__(fetcher)
+        self.token = token or os.environ.get("GITHUB_TOKEN")
+
+    def items(self) -> Iterator[Mention]:
+        if not self.token:
+            raise GitHubTokenMissing("set GITHUB_TOKEN (a read-only token is enough)")
+        headers = {"authorization": f"bearer {self.token}"}
+        for category, topics in TOPICS.items():
+            for topic in topics:
+                after: str | None = None
+                for _ in range(MAX_PAGES):
+                    variables = {"q": search_query(topic), "first": PAGE_SIZE, "after": after}
+                    body = {"query": QUERY, "variables": variables}
+                    payload = json.loads(self.fetcher.post_json(ENDPOINT, body, headers).text)
+                    yield from parse(category, topic, payload)
+                    info = payload["data"]["search"]["pageInfo"]
+                    if not info["hasNextPage"]:
+                        break
+                    after = info["endCursor"]
