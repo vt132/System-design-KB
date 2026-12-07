@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-pytest.importorskip("mcp")
+pytest.importorskip("mcp.server.mcpserver", reason="needs mcp 2.x ([server] extra)")
 
 import anyio
 from mcp import Client, StdioServerParameters

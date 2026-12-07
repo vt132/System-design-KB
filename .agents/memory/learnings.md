@@ -43,3 +43,11 @@ Non-obvious gotchas that cost someone time, and how to fix them. Append one date
 - 2026-12-04 · mcp · Tests: `async with mcp.Client(server) as c:` connects in-process (no network); `c.call_tool(...)` returns a `CallToolResult` with snake_case fields (`structured_content`, `is_error`). Raw JSON-RPC POSTs to a stateless JSON-response server work without `initialize`.
 - 2026-12-04 · mcp · A `contextvars.ContextVar` set by ASGI middleware is visible inside tool functions over stateless HTTP; `Context.request_context.request` is also the Starlette `Request`. Resource template `kb://{+path}` matches paths with slashes; `{path*}` is rejected.
 - 2026-12-04 · mcp · stdio transport: stdout is the protocol channel, so any logging (e.g. the demand log) must go to stderr.
+
+## Ingestion (M5)
+- 2026-12-07 · wikidata · Wikimedia APIs answered 429 after ~3 quick requests with a generic User-Agent; their policy wants contact details in the UA → set `KB_INGEST_CONTACT` before harvesting Wikidata, and keep requests serial (≥ 2 s apart).
+- 2026-12-07 · wikidata · A search for "vector database" returned Q106201926, which is Weaviate (a product), not the class → always check a QID's label and description before using it as a class.
+- 2026-12-07 · python · A package `kbingest.state` with a sub-package `migrations` and a function named `migrations()` broke: importing the sub-package replaces the function attribute ("'module' object is not callable") → never give a function the same name as a sibling module.
+- 2026-12-07 · import-linter · Forbidden contracts also check indirect imports: `kbcli → kbingest → httpx` broke "only kbingest talks to the network" → that contract sets `allow_indirect_imports = true` (kbcore and kbserver can't reach kbingest anyway).
+- 2026-12-07 · catalogs · Catalog index pages shorten item names ("Publish-Subscr. Channel"), so match groundings by URL as well as by name. Groundings on pages outside the harvested index (book chapters, Azure architecture styles) can't be checked and must not be reported as stale.
+- 2026-12-07 · tests · ml-env has mcp 1.x, so `importorskip("mcp")` passes but `from mcp.server import MCPServer` fails → server tests skip on `mcp.server.mcpserver` (v2-only module).

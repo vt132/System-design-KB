@@ -37,8 +37,9 @@ src/
   kbingest/               # extra [ingest]: httpx, trafilatura, feedparser, google-genai
     state/                # SQLite state DB + migrations (candidates, jobs, ledger, fetch cache)
     fetch/                # client.py (ETag, per-host limits, robots), sanitize.py (08 L1)
-    harvest/              # cncf.py, wikidata.py, github.py, awesome_selfhosted.py
+    harvest/              # cncf.py, wikidata.py, github.py, awesome_selfhosted.py, catalogs.py (D31)
     candidates/           # dedupe.py (canonical key), score.py (04 §4.3)
+    report.py             # `kb ingest report`
     llm/                  # client.py, ledger.py, batch.py, prompts/*.md (versioned), workers/
     checks/               # grounding.py (L3), identity.py (L4), risk.py (L6)
     watch/  growth/  pr.py
@@ -155,6 +156,13 @@ Exit: Claude Code and one other MCP client can use the KB, both locally (stdio) 
 ### M5: Ingestion without LLM
 Exit: real candidate counts per category from the free sources, at $0.
 
+**Status (2026-12-07): M5-1 to M5-5 and M5-4b done; M5-6 has run on 3 of the 4 sources.** `kb ingest harvest | score | report` with the state DB at `.cache/ingest/state.sqlite`.
+- **Live run, no credentials needed:** CNCF 1,488 mentions; awesome-selfhosted 1,349; 9 anchor catalogs → 2,764 candidates, 9 of the 10 KB components recognised.
+- **Still to run:** Wikidata needs `KB_INGEST_CONTACT` (Wikimedia throttles clients without contact details); GitHub needs `GITHUB_TOKEN`.
+- **Catalog findings for the maintainer:**
+  - `awesome-system-design` returns 404 for its README;
+  - `distsys-for-fun-and-profit`, `google-sre-books` and `awesome-scalability` index pages aren't item lists, so `harvest: manual` may suit them better.
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M5-1 | State DB + migrations (candidates, sources, jobs, fetch cache, ledger) | M0-2 | M | Migration tests |
@@ -211,7 +219,7 @@ Tasks:
   - `.agents/memory/status.md` is updated.
 - **Testing:**
   - `tests/fixtures/mini_kb/` is the shared fixture;
-  - HTTP is recorded with `respx`;
+  - HTTP is mocked with `httpx.MockTransport` (no extra dependency);
   - the LLM is replaced by a fake client;
   - no test spends money or needs the network.
 - **Config:** environment variables read in one place per package (`kbserver/settings.py`; no extra dependency); secrets come only from the environment; `.env.example` documents the variables.

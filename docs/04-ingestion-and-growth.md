@@ -54,6 +54,17 @@ importance = w1·log(stars) + w2·recency(pushed_at, last_release)
 
 `source_count` and the age bonus are also the defence against **hype and bought stars**.
 
+As implemented (`kbingest/candidates/`, M5-5):
+- **Weights:** w1 = 1.0 (log10 stars), w2 = 1.5 (recency), w3 = 1.5 (source count), w4 = 1.0 (maturity), w5 = 0.5 (age).
+- **Terms:**
+  - recency falls linearly from 1 (activity today) to 0 at 18 months;
+  - maturity scores graduated 1, incubating 0.6, sandbox 0.3;
+  - the age bonus applies above 12 months;
+  - penalties are archived −3 and fork −2.
+- **Merging:** a repo or a QID always merges mentions. A homepage (host + path, not the bare domain) merges only mentions that have no repo, and joins a repo group only if exactly one repo group uses that homepage. Vendors share domains across products, so a homepage never merges two repos.
+- **Names:** a candidate takes the name that matches its repo; otherwise the most common one.
+- **Latest run only:** only mentions from each source's latest successful harvest count, so items that a source drops also drop out of the candidates.
+
 ## 4.4 Phase 3: LLM triage → stubs
 
 Candidates above a threshold get one batch LLM call (flash-lite-class model; ~1–2k input tokens: metadata, start of the README, `scope.md`). Output is structured and validated:
@@ -121,7 +132,7 @@ The budget split is a starting point, to be tuned with real data.
 | Quality drift | Merge by risk class: only low-risk changes auto-merge ([08 §8.3 L6](08-threat-model-and-poisoning.md)); ~10% weekly sample audit; `reviewed` flag visible publicly |
 | Hype / spam | Multi-source requirement, minimum age, inclusion policy applied in triage |
 | **Poisoning / injection** | Sanitize fetched content, workers with no tools and schema-only output, grounding against pinned domains, identity pinning, serve-safe linter, quarantine: see **[08](08-threat-model-and-poisoning.md)** |
-| Rate limits & ToS | APIs first, ETags, per-host rate limiting, robots.txt respected, generic user agent with the project URL |
+| Rate limits & ToS | APIs first, ETags, per-host rate limiting, robots.txt respected for pages, generic user agent; a contact URL is added from `KB_INGEST_CONTACT` (Wikimedia throttles clients without one) |
 
 ## 4.9 Bootstrap timeline
 

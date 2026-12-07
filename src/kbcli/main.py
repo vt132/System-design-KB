@@ -1,9 +1,10 @@
 """Entry point for the `kb` command.
 
-Subcommands: version, validate, build, eval, serve, keygen. `ingest` arrives in M5 (docs/10).
+Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, score, report).
 """
 
 import dataclasses
+import functools
 import re
 from pathlib import Path
 from typing import Annotated
@@ -198,3 +199,91 @@ def keygen(
     key = new_key()
     typer.echo(f"API key for the client (shown once): {key}")
     typer.echo(f"KB_API_KEYS entry for the server:   {key_id}:{hash_key(key)}")
+
+
+# ------------------------------------------------------------------------------ kb ingest
+
+ingest_app = typer.Typer(
+    help="Ingestion pipeline (needs the [ingest] extra).", no_args_is_help=True
+)
+app.add_typer(ingest_app, name="ingest")
+
+StateOption = Annotated[
+    Path, typer.Option("--state", help="Ingestion state DB (created if missing).")
+]
+DEFAULT_STATE = Path(".cache/ingest/state.sqlite")
+
+
+@ingest_app.command("harvest")
+def ingest_harvest(
+    sources: Annotated[
+        list[str] | None,
+        typer.Argument(help="cncf, awesome-selfhosted, wikidata, github, catalogs (default: all)"),
+    ] = None,
+    state: StateOption = DEFAULT_STATE,
+    kb: KbOption = Path("kb"),
+) -> None:
+    """Collect candidates from the free sources into the state DB ($0, no LLM)."""
+    from kbingest.fetch.client import Fetcher
+    from kbingest.harvest import HOST_INTERVALS, SOURCES
+    from kbingest.harvest.base import record_run
+    from kbingest.harvest.catalogs import harvest_catalogs
+    from kbingest.state import connect
+
+    wanted = sources or [*SOURCES, "catalogs"]
+    unknown = [s for s in wanted if s not in SOURCES and s != "catalogs"]
+    if unknown:
+        typer.echo(f"unknown source(s): {', '.join(unknown)}", err=True)
+        raise typer.Exit(code=2)
+    con = connect(state)
+    failed = False
+    with Fetcher(con, host_intervals=HOST_INTERVALS) as fetcher:
+        for name in wanted:
+            if name == "catalogs":
+                counts = harvest_catalogs(fetcher, con, kb)
+                for cid, n in counts.items():
+                    typer.echo(f"catalog:{cid}: {'failed' if n < 0 else f'{n} items'}")
+                failed |= any(n < 0 for n in counts.values())
+                continue
+            harvest = SOURCES[name]
+            try:
+                n = record_run(con, name, functools.partial(harvest, fetcher))
+                typer.echo(f"{name}: {n} mentions")
+            except Exception as exc:
+                typer.echo(f"{name}: failed: {type(exc).__name__}: {exc}", err=True)
+                failed = True
+    con.close()
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@ingest_app.command("score")
+def ingest_score(state: StateOption = DEFAULT_STATE, kb: KbOption = Path("kb")) -> None:
+    """Merge mentions into candidates and compute importance (docs/04 §4.3)."""
+    from kbingest.candidates.score import rebuild_candidates
+    from kbingest.state import connect
+
+    con = connect(state)
+    n = rebuild_candidates(con, kb)
+    con.close()
+    typer.echo(f"{n} candidates")
+
+
+@ingest_app.command("report")
+def ingest_report(
+    state: StateOption = DEFAULT_STATE,
+    kb: KbOption = Path("kb"),
+    out: Annotated[Path | None, typer.Option("--out", help="Also write the report here.")] = None,
+    top: Annotated[int, typer.Option(help="Rows in the top-candidates table.")] = 20,
+) -> None:
+    """Candidate counts and score distribution per category, and catalog coverage."""
+    from kbingest.report import render
+    from kbingest.state import connect
+
+    con = connect(state)
+    text = render(con, kb, top)
+    con.close()
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8", newline="\n")
+    typer.echo(text)

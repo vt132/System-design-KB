@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 pytest.importorskip("fastapi")
-pytest.importorskip("mcp")
+pytest.importorskip("mcp.server.mcpserver", reason="needs mcp 2.x ([server] extra)")
 
 from fastapi.testclient import TestClient
 
