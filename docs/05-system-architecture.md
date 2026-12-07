@@ -86,10 +86,11 @@ The SQLite index is **never edited by hand** and is not committed. Builds are re
 
 | Control | Detail |
 |---|---|
-| Model tiers | Flash-lite-class model for triage, classification and updates; a stronger Flash-class model only for card drafting if quality requires it. **Check current model names and pricing before implementation.** |
+| Model tiers | Lowest tier `gemini-3.5-flash-lite` for triage, classification and updates; a stronger model only for card drafting if quality requires it (D32) |
 | Batch API | All bulk jobs go through Batch (discounted, asynchronous) |
 | Token limits per job | Input and output limits per task type |
-| Local token ledger | Records the cost of every call; stops the queue at the monthly budget (provider billing can lag) |
+| Local token ledger | Reserves the worst-case cost before every call or batch and settles it with the real usage, so in-flight work counts; stops at the monthly budget and at each queue's share (provider billing can lag). Default budget $0 (`KB_LLM_MONTHLY_BUDGET_USD`) |
+| Live price check | `kb ingest prices` compares `src/kbingest/llm/models.yaml` with Google's pricing page; spending is blocked unless that check passed within the last hour (D32) |
 | Provider spend cap | Set a monthly cap below the credit amount (e.g. $9) as a second safety net |
 | Budget split | Update / promote / discover / triage = ~55 / 25 / 15 / 5 % (to be tuned) |
 | Credit applicability | **Verify** that the Google AI Pro credit covers Gemini API and Batch API usage; check what the free tier covers and its data-use terms |

@@ -179,6 +179,19 @@ Exit: real candidate counts per category from the free sources, at $0.
 ### M6: LLM workers
 Exit: one budgeted triage batch produces stubs as a PR that passes every gate.
 
+**Status (2026-12-07): M6-0 to M6-2 done; no money spent.**
+- **M6-0:** spike results are in D32 (proposed); the SDK notes are in `learnings.md`.
+- **M6-1:** `kbingest/llm/` has:
+  - `ledger.py`: reserve → settle, hard stop per month and per queue, default $0;
+  - `pricing.py`: live price guard, 1-hour freshness;
+  - `client.py`: a Gemini backend, a fake backend, and `LLMClient.call` (price guard → reserve → call → validate → settle → record).
+- **M6-2:** `prompts/triage.md` (version recorded as `id@version+sha8`) and `schemas.py` (`TriageOutput`).
+- **Still needed before the first paid call:**
+  - D32 approved;
+  - a paid Gemini API key (`GEMINI_API_KEY`);
+  - `KB_LLM_MONTHLY_BUDGET_USD` set;
+  - a triage queue share big enough for bootstrap.
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M6-0 | Spike: Gemini model names, pricing, Batch API and structured output in the current `google-genai` SDK; whether the credit applies (D22) | – | S | Decision recorded |

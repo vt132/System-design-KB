@@ -3,9 +3,16 @@
 _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M5 (ingestion, $0) is on branch `feat/m5-ingestion`.** Next: M6 (LLM triage → stubs), which needs the maintainer's budget approval and the M6-0 Gemini spike.
+**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent.** Next: maintainer approves D32 and provides a paid Gemini key + budget → M6-3 triage worker (batch) on the top candidates.
 
 ## Done
+- **M6-0 to M6-2 (branch `feat/m6-llm-workers`, not pushed):**
+  - spike → D32 (proposed): Gemini paid key via the AI Pro credit, lowest tier `gemini-3.5-flash-lite`, Batch API;
+  - token ledger (reserve/settle, hard stop, default $0);
+  - live price guard (`kb ingest prices`, 1-hour freshness);
+  - `LLMClient` with Gemini and fake backends;
+  - versioned triage prompt + `TriageOutput` schema;
+  - CI installs the `[ingest]` extra.
 - **M5 (branch `feat/m5-ingestion`, not pushed):**
   - state DB + migrations;
   - polite fetcher (ETag, per-host spacing, robots.txt, retries, size cap, generic UA);
@@ -32,7 +39,7 @@ _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't
 ## Next steps (task IDs from docs/10)
 1. Maintainer: review/push `feat/m5-ingestion`; decide the catalog config (see Open).
 2. Maintainer: connect Claude Code to the KB (M4 exit check); decide Q5 → M4-6/M4-7.
-3. M6 (LLM workers): budget approval, then the M6-0 Gemini spike.
+3. M6: approve D32; set `GEMINI_API_KEY` (paid), `KB_LLM_MONTHLY_BUDGET_USD` and a bootstrap `KB_LLM_SPLIT`; then M6-3 (triage batch), M6-4 (grounding/identity checks), M6-5 (risk class + PR).
 4. Grow golden queries toward ~50 (scenario queries are weakest: MRR 0.71).
 
 ## In progress

@@ -1,6 +1,6 @@
 """Entry point for the `kb` command.
 
-Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, score, report).
+Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, score, report, prices).
 """
 
 import dataclasses
@@ -276,3 +276,23 @@ def ingest_report(
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8", newline="\n")
     typer.echo(text)
+
+
+@ingest_app.command("prices")
+def ingest_prices(state: StateOption = DEFAULT_STATE) -> None:
+    """Check models.yaml against Google's live pricing page (D32). LLM spending stays blocked
+    unless the latest check for a model passed within the last hour. Exit 1 on any failure."""
+    from kbingest.fetch.client import Fetcher
+    from kbingest.llm.config import load_models
+    from kbingest.llm.pricing import check_prices
+    from kbingest.state import connect
+
+    con = connect(state)
+    with Fetcher(con) as fetcher:
+        results = check_prices(con, fetcher, load_models())
+    con.close()
+    for r in results:
+        live = r.live.model_dump() if r.live else "-"
+        typer.echo(f"{r.model}: {'ok' if r.ok else 'BLOCKED'} live={live} {r.error or ''}".rstrip())
+    if not all(r.ok for r in results):
+        raise typer.Exit(code=1)
