@@ -70,14 +70,17 @@ class Group:
 
     @property
     def name(self) -> str:
-        """The name that matches the repo (CNCF often lists the vendor: "Elastic" for
-        elastic/elasticsearch), else the most common one, else by source order."""
+        """A curated source's name that matches the repo (CNCF often lists the vendor: "Elastic"
+        for elastic/elasticsearch), else the most common curated name, else by source order.
+        GitHub names are only the repo slug ("server" for mariadb/server): used only when no
+        other source names the candidate."""
+        named = [m for m in self.mentions if m.source != "github"] or self.mentions
         repo = self.most_common("repo_url")
         slug = normalise_term(repo.rsplit("/", 1)[1]) if repo else None
-        counts = Counter(m.name for m in self.mentions)
+        counts = Counter(m.name for m in named)
         order = {s: i for i, s in enumerate(SOURCE_ORDER)}
         return min(
-            self.mentions,
+            named,
             key=lambda m: (
                 normalise_term(m.name) != slug,
                 -counts[m.name],

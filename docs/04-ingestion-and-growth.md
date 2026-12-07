@@ -62,7 +62,7 @@ As implemented (`kbingest/candidates/`, M5-5):
   - the age bonus applies above 12 months;
   - penalties are archived −3 and fork −2.
 - **Merging:** a repo or a QID always merges mentions. A homepage (host + path, not the bare domain) merges only mentions that have no repo, and joins a repo group only if exactly one repo group uses that homepage. Vendors share domains across products, so a homepage never merges two repos.
-- **Names:** a candidate takes the name that matches its repo; otherwise the most common one.
+- **Names:** a candidate takes a curated source's name that matches its repo, otherwise the most common curated name. GitHub names are only repo slugs ("server" for mariadb/server), so they are a last resort.
 - **Latest run only:** only mentions from each source's latest successful harvest count, so items that a source drops also drop out of the candidates.
 
 ## 4.4 Phase 3: LLM triage → stubs

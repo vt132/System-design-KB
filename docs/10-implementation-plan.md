@@ -156,9 +156,14 @@ Exit: Claude Code and one other MCP client can use the KB, both locally (stdio) 
 ### M5: Ingestion without LLM
 Exit: real candidate counts per category from the free sources, at $0.
 
-**Status (2026-12-07): M5-1 to M5-5 and M5-4b done; M5-6 has run on 3 of the 4 sources.** `kb ingest harvest | score | report` with the state DB at `.cache/ingest/state.sqlite`.
-- **Live run, no credentials needed:** CNCF 1,488 mentions; awesome-selfhosted 1,349; 9 anchor catalogs → 2,764 candidates, 9 of the 10 KB components recognised.
-- **Still to run:** Wikidata needs `KB_INGEST_CONTACT` (Wikimedia throttles clients without contact details); GitHub needs `GITHUB_TOKEN`.
+**Status (2026-12-07): done.** `kb ingest harvest | score | report`, with the state DB at `.cache/ingest/state.sqlite`.
+- **Live run, all four sources:**
+  - mentions: CNCF 1,488 · awesome-selfhosted 1,349 · GitHub 1,570 · Wikidata 233;
+  - after merging: **4,036 candidates**, 245 of them confirmed by ≥ 2 sources;
+  - all 10 KB components recognised;
+  - 9 anchor catalogs harvested.
+- **Highest-scoring candidates not yet in the KB:** Caddy, NGINX, Prometheus, OpenSearch, Elasticsearch, Traefik, ClickHouse.
+- **Credentials:** Wikidata needs `KB_INGEST_CONTACT` (the repo URL is used); GitHub needs `GITHUB_TOKEN`.
 - **Catalog findings for the maintainer:**
   - `awesome-system-design` returns 404 for its README;
   - `distsys-for-fun-and-profit`, `google-sre-books` and `awesome-scalability` index pages aren't item lists, so `harvest: manual` may suit them better.

@@ -288,6 +288,11 @@ def test_mentions_merge_by_repo_and_qid_but_not_by_shared_homepage() -> None:
         m("awesome-selfhosted", "es", "Elasticsearch", repo_url="https://github.com/elastic/elasticsearch"),
     ])  # fmt: skip
     assert elastic[0].name == "Elasticsearch", "the name matching the repo beats the vendor name"
+    mariadb = group_mentions([
+        m("github", "t/mariadb/server", "server", repo_url="https://github.com/mariadb/server"),
+        m("wikidata", "c/Q1", "MariaDB", repo_url="https://github.com/mariadb/server"),
+    ])  # fmt: skip
+    assert mariadb[0].name == "MariaDB", "a GitHub repo slug is only a fallback name"
     assert {"gh:v/a", "gh:v/b", "web:vendor.example"} <= by_key.keys(), (
         "a homepage shared by two repos must not merge them, nor attach a third mention"
     )
