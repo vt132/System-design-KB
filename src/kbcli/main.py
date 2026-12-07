@@ -470,34 +470,46 @@ def ingest_collect(state: StateOption = DEFAULT_STATE, kb: KbOption = Path("kb")
 def ingest_drafts(
     state: StateOption = DEFAULT_STATE,
     out: Annotated[
-        Path | None, typer.Option("--out", help="Write the `draft` entries under this folder.")
+        Path | None,
+        typer.Option(
+            "--out",
+            help="Export as files: OUT/<status>/<path under kb/>, with OUT/<status>/_reasons.md.",
+        ),
+    ] = None,
+    status: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--status",
+            help="Only these statuses (repeatable): draft, quarantined, rejected. Default: all.",
+        ),
     ] = None,
     show: Annotated[int, typer.Option(help="List this many drafts per status.")] = 10,
 ) -> None:
-    """Stub drafts from triage, by status, with reasons; optionally export them as files."""
+    """Stub drafts from triage, by status, with reasons; optionally export them for review."""
     import json as _json
 
+    from kbingest.llm.workers.triage import STATUSES, export_drafts
     from kbingest.state import connect
 
+    statuses = status or list(STATUSES)
+    unknown = [s for s in statuses if s not in STATUSES]
+    if unknown:
+        typer.echo(f"unknown status: {', '.join(unknown)}", err=True)
+        raise typer.Exit(code=2)
     con = connect(state)
-    rows = con.execute(
-        "SELECT status, rel_path, reasons, text FROM drafts ORDER BY status, rel_path"
-    ).fetchall()
-    for status in ("draft", "quarantined", "rejected"):
-        group = [r for r in rows if r[0] == status]
-        typer.echo(f"{status}: {len(group)}")
-        for _, rel, reasons, _ in group[:show]:
-            why = "; ".join(_json.loads(reasons))
+    rows = con.execute("SELECT status, rel_path, reasons FROM drafts ORDER BY status, rel_path")
+    grouped: dict[str, list[tuple[str, str]]] = {s: [] for s in statuses}
+    for st, rel, reasons in rows:
+        if st in grouped:
+            grouped[st].append((rel, "; ".join(_json.loads(reasons))))
+    for st, items in grouped.items():
+        typer.echo(f"{st}: {len(items)}")
+        for rel, why in items[:show]:
             typer.echo(f"  {rel}" + (f"  ({why})" if why else ""))
     if out is not None:
-        written = 0
-        for status, rel, _, text in rows:
-            if status == "draft":
-                target = out / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(text, encoding="utf-8", newline="\n")
-                written += 1
-        typer.echo(f"wrote {written} draft files under {out}")
+        counts = export_drafts(con, out, statuses)
+        written = ", ".join(f"{n} {st}" for st, n in counts.items())
+        typer.echo(f"wrote {written} under {out}/<status>/ (reasons in _reasons.md)")
     con.close()
 
 

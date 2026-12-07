@@ -284,3 +284,21 @@ def test_small_helpers() -> None:
     assert [maintenance(f, NOW) for f in (recent, old, middle, Facts(), Facts(archived=True))] == [
         "active", "inactive", None, None, "archived"
     ]  # fmt: skip
+
+
+def test_export_writes_every_status_with_reasons(tmp_path: Path) -> None:
+    from kbingest.llm.workers.triage import export_drafts, store_drafts
+
+    con = connect(tmp_path / "state.sqlite")
+    store_drafts(con, [
+        Draft("gh:o/a", "a", "data/kv", "A\n", "draft", []),
+        Draft("gh:o/b", "b", "data/kv", "B\n", "quarantined", ["L4: only one source (github)"]),
+        Draft("gh:o/c", "c", "data/kv", "C\n", "rejected", ["unknown category 'x'"]),
+    ])  # fmt: skip
+    out = tmp_path / "review"
+    assert export_drafts(con, out) == {"draft": 1, "quarantined": 1, "rejected": 1}
+    assert (out / "quarantined/components/data/kv/b.md").read_text(encoding="utf-8") == "B\n"
+    reasons = (out / "quarantined/_reasons.md").read_text(encoding="utf-8")
+    assert "| `components/data/kv/b.md` | gh:o/b | L4: only one source (github) |" in reasons
+    assert export_drafts(con, tmp_path / "only", ["quarantined"]) == {"quarantined": 1}
+    assert not (tmp_path / "only/draft").exists()

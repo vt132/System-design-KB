@@ -563,3 +563,36 @@ def drafts_from_outcomes(
     drafts = validate_drafts(drafts, kb_root)
     store_drafts(con, drafts)
     return drafts
+
+
+STATUSES = ("draft", "quarantined", "rejected")
+
+
+def export_drafts(
+    con: sqlite3.Connection, out: Path, statuses: Iterable[str] = STATUSES
+) -> dict[str, int]:
+    """Write drafts as files for review: `out/<status>/<path under kb/>`, plus
+    `out/<status>/_reasons.md` listing why each one has that status. Returns files per status."""
+    wanted = list(statuses)
+    counts = dict.fromkeys(wanted, 0)
+    reasons: dict[str, list[str]] = {s: [] for s in wanted}
+    rows = con.execute(
+        "SELECT status, rel_path, reasons, text, subject FROM drafts ORDER BY status, rel_path"
+    ).fetchall()
+    for status, rel, why, text, subject in rows:
+        if status not in counts:
+            continue
+        target = out / status / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8", newline="\n")
+        counts[status] += 1
+        listed = "; ".join(json.loads(why)) or "-"
+        reasons[status].append(f"| `{rel}` | {subject} | {listed} |")
+    for status, lines in reasons.items():
+        if lines:
+            header = [f"# {status} drafts ({len(lines)})", "", "| File | Candidate | Reasons |",
+                      "|---|---|---|"]  # fmt: skip
+            (out / status / "_reasons.md").write_text(
+                "\n".join(header + lines) + "\n", encoding="utf-8", newline="\n"
+            )
+    return counts
