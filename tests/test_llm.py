@@ -114,6 +114,7 @@ def test_models_yaml_is_consistent() -> None:
     models = load_models()
     task = models.tasks["triage"]
     assert task.model in models.models and task.batch
+    assert task.thinking_budget > 0, "gemini-3.5-flash-lite rejects 0 (llm-check, 2026-12-07)"
     with pytest.raises(ValueError, match="no price"):
         bad = "{queue: q, model: m, batch: false, max_output_tokens: 10}"
         load_models(f"checked: 2026-12-07\nsource: x\nmodels: {{}}\ntasks: {{t: {bad}}}")
@@ -319,8 +320,11 @@ def test_llm_check_flags_thinking_beyond_the_worst_case(con: sqlite3.Connection)
     answers: list[str | Exception] = ['{"ok": true, "word": "queue"}', ValueError("bad budget")]
     backend = FakeBackend(answers, usage=lambda req, text: Usage(50, 10, thought_tokens=70))
     client = LLMClient(backend, ledger(con, 1.0), con, {"m": LITE}, price_guard=lambda c, m: None)
-    a, b = run_llm_check(client, "m")
-    # A: 10 output + 70 thinking > 64 + 0 -> the model ignored thinking_budget=0
+    triage = TaskConfig(queue="triage", model="m", batch=True, max_output_tokens=40,
+                        thinking_budget=16)  # fmt: skip
+    a, b = run_llm_check(client, triage)
+    # A: 10 output + 70 thinking > 40 + 16 -> the model went past its thinking budget
     assert a.valid and not a.within_worst_case and "EXCEEDS" in a.line()
     assert b.error == "ValueError: bad budget" and "FAILED" in b.line()
-    assert [r.thinking_budget for r in (a, b)] == [0, 128]
+    assert [(r.max_output_tokens, r.thinking_budget) for r in (a, b)] == [(40, 16), (64, 128)]
+    assert "37 x 43" in backend.requests[1].prompt and backend.requests[0].thinking_budget == 16

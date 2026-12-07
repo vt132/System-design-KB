@@ -1,11 +1,12 @@
 """`kb ingest llm-check`: verify the LLM setup with two tiny paid calls (D32, docs/10 M6-1).
 
-The ledger reserves `max_output_tokens + thinking_budget` as the worst-case output. That is only
-safe if the model honours `thinking_budget`. The docs don't say whether gemini-3.5-flash-lite
-accepts `thinking_budget=0`, or whether `max_output_tokens` also caps thinking, so measure it:
-- call A: thinking_budget=0      -> accepted? thinking tokens billed?
-- call B: thinking_budget=128, max_output_tokens=32 -> thinking within budget? output capped?
-Both go through LLMClient, so the price guard and the ledger apply and the spend is recorded.
+The ledger reserves `max_output_tokens + thinking_budget` as the worst-case output, which is only
+safe if the model stays within its thinking budget. Run by the maintainer (agents can't load .env):
+- call A uses the configured triage settings: accepted? within the worst case?
+- call B asks for a little reasoning with thinking_budget=128 and max_output_tokens=64, to see
+  whether the model's thinking stays within the budget when it does think.
+Known (2026-12-07): gemini-3.5-flash-lite rejects thinking_budget=0 with 400 INVALID_ARGUMENT.
+Both calls go through LLMClient, so the price guard and the ledger apply and the spend is recorded.
 """
 
 from __future__ import annotations
@@ -59,22 +60,25 @@ class CallReport:
         )
 
 
-def run_llm_check(client: LLMClient, model: str, queue: str = "triage") -> list[CallReport]:
+def run_llm_check(client: LLMClient, triage: TaskConfig) -> list[CallReport]:
+    probe = TaskConfig(
+        queue=triage.queue, model=triage.model, batch=False, max_output_tokens=64,
+        thinking_budget=128,
+    )  # fmt: skip
+    calls = (
+        ("A triage settings", triage.model_copy(update={"batch": False}), ""),
+        ("B reasoning probe", probe, "First work out 37 x 43 and check whether it is odd."),
+    )
     reports = []
-    for name, max_out, budget in (
-        ("A thinking_budget=0", 64, 0),
-        ("B budget=128, max=32", 32, 128),
-    ):
-        config = TaskConfig(
-            queue=queue, model=model, batch=False, max_output_tokens=max_out, thinking_budget=budget
-        )
+    for name, config, hint in calls:
+        max_out, budget = config.max_output_tokens, config.thinking_budget
         try:
             out = client.call(
                 task="llm-check",
                 config=config,
                 subject=name,
                 prompt=CHECK_PROMPT,
-                values={"hint": ""},
+                values={"hint": hint},
                 schema=CheckAnswer,
             )
         except Exception as exc:  # report every failure; the ledger already released or settled

@@ -10,5 +10,7 @@ models:
   gemini-3.5-flash-lite: {input: 0.30, output: 2.50, batch_input: 0.15, batch_output: 1.25}
 
 # Worst-case output = max_output_tokens + thinking_budget; the ledger reserves that before a call.
+# gemini-3.5-flash-lite rejects thinking_budget 0 (400 INVALID_ARGUMENT, llm-check 2026-12-07);
+# 128 is accepted and bounds thinking.
 tasks:
-  triage: {queue: triage, model: gemini-3.5-flash-lite, batch: true, max_output_tokens: 600, thinking_budget: 0}
+  triage: {queue: triage, model: gemini-3.5-flash-lite, batch: true, max_output_tokens: 600, thinking_budget: 128}

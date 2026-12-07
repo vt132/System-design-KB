@@ -331,7 +331,7 @@ def ingest_llm_check(state: StateOption = DEFAULT_STATE) -> None:
         f"budget ${ledger.budget:g}/month; split {ledger.split}; spent ${ledger.spent():.6f}"
     )
     models = load_models()
-    model = models.tasks["triage"].model
+    triage = models.tasks["triage"]
     with Fetcher(con) as fetcher:
         prices = check_prices(con, fetcher, models)
     for p in prices:
@@ -339,7 +339,7 @@ def ingest_llm_check(state: StateOption = DEFAULT_STATE) -> None:
     if not all(p.ok for p in prices):
         raise typer.Exit(code=1)
     client = LLMClient(GeminiBackend(key), ledger, con, {m: models.price(m) for m in models.models})
-    reports = run_llm_check(client, model)
+    reports = run_llm_check(client, triage)
     for r in reports:
         typer.echo(r.line())
     typer.echo(f"spent this month: ${ledger.spent():.6f}")
