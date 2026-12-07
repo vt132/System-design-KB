@@ -33,7 +33,7 @@ from kbcore.validate import validate_kb
 from kbcore.validate.serve_safe import HIDDEN, HTML, INSTRUCTIONS, MARKETING, URL
 from kbcore.vocab import Vocab, load_vocab
 from kbingest.fetch.client import Fetcher, FetchError
-from kbingest.fetch.sanitize import sanitize_markdown
+from kbingest.fetch.sanitize import flag_injection, sanitize_markdown
 from kbingest.harvest.base import fetch_readme, github_repo
 from kbingest.llm.batch import BatchItem, BatchOutcome
 from kbingest.llm.schemas import TriageOutput
@@ -168,7 +168,9 @@ def prompt_context(kb_root: Path, vocab: Vocab) -> PromptContext:
 
 
 def readme_excerpt(fetcher: Fetcher, c: Candidate) -> tuple[str, tuple[str, ...]]:
-    """(sanitized start of the README, injection phrases found). No network beyond GitHub."""
+    """(sanitized start of the README, injection phrases in that excerpt). Only the excerpt is
+    sent to the LLM, so only the excerpt is checked: text the model never reads can't steer it
+    (8 of 12 flags in the first 200 READMEs were beyond the excerpt)."""
     if not github_repo(c.repo_url):
         return "(no README: not a GitHub project)", ()
     try:
@@ -177,8 +179,8 @@ def readme_excerpt(fetcher: Fetcher, c: Candidate) -> tuple[str, tuple[str, ...]
         return f"(README not available: HTTP {exc.status})", ()
     if text is None:
         return "(no README found)", ()
-    clean = sanitize_markdown(text, github_repo(c.repo_url))
-    return clean.text[:README_CHARS], clean.suspicious
+    excerpt = sanitize_markdown(text, github_repo(c.repo_url)).text[:README_CHARS]
+    return excerpt, flag_injection(excerpt)
 
 
 def build_items(

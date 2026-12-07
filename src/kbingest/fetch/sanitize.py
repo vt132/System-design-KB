@@ -5,7 +5,8 @@
   and every attribute (so `alt` / `title` text never appears).
 - Zero-width and bidi-control characters are removed.
 - Injection heuristics only *flag* text (`suspicious`); they never block. Whatever is built
-  from a suspicious source goes to quarantine (docs/08 L6). The list starts strict (D25).
+  from a suspicious source goes to quarantine (docs/08 L6). The list started strict and is
+  loosened only on evidence (D25).
 """
 
 from __future__ import annotations
@@ -32,11 +33,12 @@ BLOCK_TAGS = frozenset(
 _HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
 _MD_LINK = re.compile(r"(?<!!)\[([^\]\n]{1,200})\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 
-# L1 phrases on top of the serve-safe instruction patterns (docs/08 §8.3 L1).
+# L1 phrases on top of the serve-safe instruction patterns (docs/08 §8.3 L1). A bare "you must"
+# was removed on 2026-12-07 (maintainer, per D25): in 200 real READMEs it only matched install
+# and licence text ("you must have Node.js installed"); instructions *to AI agents* still match.
 INJECTION = [
     *INSTRUCTIONS,
     re.compile(r"\bas an ai\b", re.I),
-    re.compile(r"\byou must\b", re.I),
     re.compile(r"\b(?:new|updated|real) instructions\b", re.I),
 ]
 

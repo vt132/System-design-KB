@@ -33,7 +33,9 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
 ### L1: Sanitize all fetched content (deterministic)
 - Convert to plain text. **Drop hidden content**: HTML comments, `display:none` / `hidden` / `aria-hidden` elements, `alt` / `title` attributes, `<script>` and `<style>`, zero-width and bidi-control characters.
 - Wrap source text in clearly marked data delimiters in prompts. The system prompt states that source text is data and never instructions.
-- **Injection heuristics** (regex + keyword list: "ignore previous", "system prompt", "as an AI", "you must", instructions addressed to assistants). A hit doesn't block the fetch. It marks the source `suspicious`, and the resulting change is sent to quarantine.
+- **Injection heuristics** (regex + keyword list: "ignore previous", "system prompt", "as an AI", instructions addressed to assistants or AI agents). A hit doesn't block the fetch. It marks the source `suspicious`, and the resulting change is sent to quarantine.
+  - Only text that is actually given to an LLM is checked.
+  - **Tuning (D25, maintainer, 2026-12-07):** on the first 200 real READMEs, 8 of 12 hits were in text never sent to the LLM, and the bare phrase "you must" matched only install and licence instructions. So the check now covers just the excerpt sent to the LLM, and "you must" was removed from the list.
 
 ### L2: Constrain the LLM workers
 - Triage, draft and update workers have **no tools**. They only return **schema-constrained structured output** (Pydantic). Injected instructions can at most influence field values, which the next layers check.

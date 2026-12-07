@@ -3,7 +3,7 @@
 _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. Next: maintainer runs the first real batch; decide whether bare "you must" stays an L1 flag (8 of 12 flags were false positives).
+**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (only the excerpt sent to the LLM is checked; bare "you must" dropped): 12 flags → 0. Next: maintainer runs the first real batch.
 
 ## Done
 - **M6-0 to M6-2 (branch `feat/m6-llm-workers`, not pushed):**
