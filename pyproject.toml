@@ -95,3 +95,5 @@ name = "only kbingest talks to the network or the LLM"
 type = "forbidden"
 source_modules = ["kbcore", "kbserver", "kbcli"]
 forbidden_modules = ["httpx", "requests", "google"]
+# kbcli runs `kb ingest` through kbingest; kbcore and kbserver can't reach kbingest (above).
+allow_indirect_imports = true

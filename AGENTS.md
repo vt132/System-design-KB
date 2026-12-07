@@ -61,6 +61,7 @@ uv run kb eval                                # retrieval evals -> build/metrics
 - **Render diagrams:** `python docs/diagrams/render.py` (needs Graphviz; see the `render-diagrams` skill).
 - **Local deployment (Docker):** `docker compose up --build -d`, then `curl http://127.0.0.1:8080/healthz`; stop with `docker compose down`. The image is read-only, non-root and bound to localhost (`Dockerfile`, `compose.yaml`).
 - **Serve:** `uv run kb serve` (HTTP: `/mcp`, `/api/v1`, `/raw`, `/llms.txt`) or `uv run kb serve --stdio` (MCP for a local agent). Settings come from `KB_*` environment variables (`.env.example`); `kb keygen <name>` creates an API key.
+- **Ingest ($0, no LLM):** `uv run --extra ingest kb ingest harvest [cncf|awesome-selfhosted|wikidata|github|catalogs]`, then `kb ingest score` and `kb ingest report`. State lives in `.cache/ingest/state.sqlite` (gitignored). Wikidata needs `KB_INGEST_CONTACT`; GitHub needs `GITHUB_TOKEN`.
 - **Regenerate `uv.lock` without installing uv:** see `.agents/memory/learnings.md` (runs uv in a throwaway container). Commit `uv.lock` with any dependency change, because CI uses `uv sync --locked`.
 
 ## Ground rules

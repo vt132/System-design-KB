@@ -64,6 +64,21 @@ _TOKEN = re.compile(r"\w+", re.UNICODE)
 _SEPARATORS = re.compile(r"[\s_\-]+")
 
 
+def _did_you_mean(suggestions: Sequence[str]) -> str:
+    return f"; did you mean {', '.join(suggestions)}?" if suggestions else ""
+
+
+def _suggest(term: str, choices: Sequence[str], cutoff: float) -> list[str]:
+    """Up to three close matches by rapidfuzz `ratio`, best first."""
+    found = process.extract(term, choices, scorer=fuzz.ratio, limit=3, score_cutoff=cutoff)
+    return [c[0] for c in found]
+
+
+def _marks(n: int) -> str:
+    """SQL placeholders for an IN (...) list of n values."""
+    return ",".join("?" * n)
+
+
 class QueryError(ValueError):
     """The request is invalid (unknown facet, category, relation, ...). The message says why."""
 
@@ -72,8 +87,7 @@ class NotFoundError(QueryError):
     """An entry id does not exist. `suggestions` lists close ids, if any."""
 
     def __init__(self, entry_id: str, suggestions: Sequence[str] = ()) -> None:
-        hint = f"; did you mean {', '.join(suggestions)}?" if suggestions else ""
-        super().__init__(f"no entry with id '{entry_id}'{hint}")
+        super().__init__(f"no entry with id '{entry_id}'{_did_you_mean(suggestions)}")
         self.entry_id = entry_id
         self.suggestions = list(suggestions)
 
@@ -318,25 +332,24 @@ class KbIndex:
         ids = list(dict.fromkeys(ids))
         if not ids:
             return {}
-        marks = ",".join("?" * len(ids))
-        rows = self._q(f"SELECT {_SUMMARY_COLS} FROM entries e WHERE e.id IN ({marks})", ids)
+        rows = self._q(
+            f"SELECT {_SUMMARY_COLS} FROM entries e WHERE e.id IN ({_marks(len(ids))})", ids
+        )
         return {s.id: s for s in map(_summary, rows)}
 
     def _require(self, entry_id: str) -> EntrySummary:
         found = self._summaries([entry_id]).get(entry_id)
         if found is None:
             ids = [str(r[0]) for r in self._q("SELECT id FROM entries")]
-            close = process.extract(entry_id, ids, scorer=fuzz.ratio, limit=3, score_cutoff=70)
-            raise NotFoundError(entry_id, [c[0] for c in close])
+            raise NotFoundError(entry_id, _suggest(entry_id, ids, cutoff=70))
         return found
 
     def _facets_of(self, ids: Sequence[str]) -> dict[str, dict[str, list[str]]]:
         out: dict[str, dict[str, list[str]]] = {i: {} for i in ids}
         if not ids:
             return out
-        marks = ",".join("?" * len(ids))
         rows = self._q(
-            f"SELECT entry_id, name, value FROM facets WHERE entry_id IN ({marks}) "
+            f"SELECT entry_id, name, value FROM facets WHERE entry_id IN ({_marks(len(ids))}) "
             "ORDER BY entry_id, name, value",
             ids,
         )
@@ -354,8 +367,7 @@ class KbIndex:
             if self._q("SELECT 1 FROM categories WHERE kind=? AND path=?", (k, path)):
                 return k, path
         known = [str(r[0]) for r in self._q("SELECT path FROM categories ORDER BY path")]
-        close = process.extract(path, known, scorer=fuzz.ratio, limit=3, score_cutoff=60)
-        hint = f"; did you mean {', '.join(c[0] for c in close)}?" if close else ""
+        hint = _did_you_mean(_suggest(path, known, cutoff=60))
         raise QueryError(f"unknown category '{category}'{hint}")
 
     def facet_vocab(self, category: str) -> dict[str, list[str]]:
@@ -608,10 +620,9 @@ class KbIndex:
             self._check_facets(cat_path if kind != "concept" else None, facets)
             for name, value in sorted(facets.items()):
                 values = _as_list(value)
-                marks = ",".join("?" * len(values))
                 where.append(
                     "EXISTS (SELECT 1 FROM facets f WHERE f.entry_id = e.id AND f.name = ? "
-                    f"AND f.value IN ({marks}))"
+                    f"AND f.value IN ({_marks(len(values))}))"
                 )
                 params += [name, *values]
         return where, params, cat_path
@@ -667,7 +678,7 @@ class KbIndex:
         )
         versions = dict(
             self._q(
-                f"SELECT id, latest_version FROM entries WHERE id IN ({','.join('?' * len(ids))})",
+                f"SELECT id, latest_version FROM entries WHERE id IN ({_marks(len(ids))})",
                 ids,
             )
         )

@@ -37,8 +37,9 @@ src/
   kbingest/               # extra [ingest]: httpx, trafilatura, feedparser, google-genai
     state/                # SQLite state DB + migrations (candidates, jobs, ledger, fetch cache)
     fetch/                # client.py (ETag, per-host limits, robots), sanitize.py (08 L1)
-    harvest/              # cncf.py, wikidata.py, github.py, awesome_selfhosted.py
+    harvest/              # cncf.py, wikidata.py, github.py, awesome_selfhosted.py, catalogs.py (D31)
     candidates/           # dedupe.py (canonical key), score.py (04 §4.3)
+    report.py             # `kb ingest report`
     llm/                  # client.py, ledger.py, batch.py, prompts/*.md (versioned), workers/
     checks/               # grounding.py (L3), identity.py (L4), risk.py (L6)
     watch/  growth/  pr.py
@@ -155,6 +156,16 @@ Exit: Claude Code and one other MCP client can use the KB, both locally (stdio) 
 ### M5: Ingestion without LLM
 Exit: real candidate counts per category from the free sources, at $0.
 
+**Status (2026-12-07): done.** `kb ingest harvest | score | report`, with the state DB at `.cache/ingest/state.sqlite`.
+- **Live run, all four sources:**
+  - mentions: CNCF 1,488 · awesome-selfhosted 1,349 · GitHub 1,570 · Wikidata 233;
+  - after merging: **4,036 candidates**, 245 of them confirmed by ≥ 2 sources;
+  - all 10 KB components recognised;
+  - all 10 `harvest: auto` anchor catalogs harvested (GitHub READMEs are tried as `README.md`, then `readme.md` / `Readme.md`).
+- **Highest-scoring candidates not yet in the KB:** Caddy, NGINX, Prometheus, OpenSearch, Elasticsearch, Traefik, ClickHouse.
+- **Credentials:** Wikidata needs `KB_INGEST_CONTACT` (the repo URL is used); GitHub needs `GITHUB_TOKEN`.
+- **Catalog finding for the maintainer:** `distsys-for-fun-and-profit`, `google-sre-books`, `awesome-scalability` and `awesome-system-design` index pages list chapters or sections, not items, so `harvest: manual` (or `usage: discovery`) may suit them better.
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M5-1 | State DB + migrations (candidates, sources, jobs, fetch cache, ledger) | M0-2 | M | Migration tests |
@@ -211,7 +222,7 @@ Tasks:
   - `.agents/memory/status.md` is updated.
 - **Testing:**
   - `tests/fixtures/mini_kb/` is the shared fixture;
-  - HTTP is recorded with `respx`;
+  - HTTP is mocked with `httpx.MockTransport` (no extra dependency);
   - the LLM is replaced by a fake client;
   - no test spends money or needs the network.
 - **Config:** environment variables read in one place per package (`kbserver/settings.py`; no extra dependency); secrets come only from the environment; `.env.example` documents the variables.
