@@ -16,11 +16,11 @@ from kbcli.main import app
 from kbcore.vocab import ConceptSource
 from kbingest.candidates.dedupe import group_mentions
 from kbingest.candidates.score import Signals, importance, rebuild_candidates
-from kbingest.fetch.client import Fetcher
+from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import sanitize_html, sanitize_markdown
 from kbingest.harvest import awesome_selfhosted, cncf, github, wikidata
 from kbingest.harvest.base import Mention, github_repo, homepage_id, record_run
-from kbingest.harvest.catalogs import grounding_report, item_links
+from kbingest.harvest.catalogs import fetch_index, grounding_report, item_links
 from kbingest.report import render
 from kbingest.state import connect
 from tests.conftest import Editor
@@ -235,6 +235,27 @@ def test_catalog_items_from_html_and_markdown() -> None:
     md = "- [Consistency patterns](#consistency-patterns)\n- [Other repo](https://github.com/x/y#a)\n"
     items = item_links(repo, sanitize_markdown(md, repo.url))
     assert [i.text for i in items] == ["Consistency patterns"]
+
+
+def test_catalog_readme_spelling_fallback(con: sqlite3.Connection) -> None:
+    repo = ConceptSource(
+        id="r", title="R", url="https://github.com/o/r", license="x", usage="reference"
+    )
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.path.rsplit("/", 1)[1])
+        ok = req.url.path == "/o/r/HEAD/readme.md"
+        return httpx.Response(200 if ok else 404, text="# Items")
+
+    with Fetcher(con, transport=httpx.MockTransport(handler), sleep=lambda s: None) as f:
+        assert fetch_index(f, repo) == ("# Items", True)
+        assert asked == ["README.md", "readme.md"], "stops at the first spelling that exists"
+        missing = ConceptSource(id="m", title="M", url="https://github.com/o/none", license="x",
+                                usage="reference")  # fmt: skip
+        with pytest.raises(FetchError) as err:
+            fetch_index(f, missing)
+    assert err.value.status == 404
 
 
 def test_grounding_report(con: sqlite3.Connection, mini_kb: Path, edit: Editor) -> None:

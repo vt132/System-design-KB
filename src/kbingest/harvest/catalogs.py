@@ -21,7 +21,7 @@ from kbcore.loader import load_kb
 from kbcore.models import Concept
 from kbcore.query import normalise_term
 from kbcore.vocab import ConceptSource, load_vocab
-from kbingest.fetch.client import Fetcher
+from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import Link, Sanitized, sanitize_html, sanitize_markdown
 from kbingest.harvest.base import github_repo
 from kbingest.state import utcnow
@@ -33,13 +33,30 @@ _NOISE = re.compile(
 )
 
 
-def index_url(source: ConceptSource) -> tuple[str, bool]:
-    """(URL to fetch, is_markdown). GitHub repos are read through their raw README."""
+# raw.githubusercontent.com is case-sensitive, and some repos use readme.md.
+README_NAMES = ("README.md", "readme.md", "Readme.md")
+
+
+def index_urls(source: ConceptSource) -> tuple[list[str], bool]:
+    """(URLs to try in order, is_markdown). GitHub repos are read through their raw README."""
     repo = github_repo(source.url)
     if repo:
         owner_repo = repo.removeprefix("https://github.com/")
-        return f"https://raw.githubusercontent.com/{owner_repo}/HEAD/README.md", True
-    return source.url, False
+        base = f"https://raw.githubusercontent.com/{owner_repo}/HEAD/"
+        return [base + name for name in README_NAMES], True
+    return [source.url], False
+
+
+def fetch_index(fetcher: Fetcher, source: ConceptSource) -> tuple[str, bool]:
+    """(text, is_markdown) of the catalog's index; a 404 moves on to the next README spelling."""
+    urls, markdown = index_urls(source)
+    for i, url in enumerate(urls):
+        try:
+            return fetcher.get(url, api=markdown).text, markdown  # raw READMEs are data files
+        except FetchError as exc:
+            if exc.status != 404 or i == len(urls) - 1:
+                raise
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def in_scope(source: ConceptSource, url: str) -> bool:
@@ -88,15 +105,13 @@ def harvest_catalogs(
     for source in load_vocab(kb_root).concept_sources.values():
         if source.harvest != "auto" or (wanted and source.id not in wanted):
             continue
-        url, markdown = index_url(source)
         run_id = con.execute(
             "INSERT INTO harvest_runs (source, started_at, status) VALUES (?, ?, 'running')",
             (f"catalog:{source.id}", utcnow()),
         ).lastrowid
         try:
-            res = fetcher.get(url, api=markdown)  # raw README files are data, pages honour robots
-            base = source.url if markdown else url
-            page = sanitize_markdown(res.text, base) if markdown else sanitize_html(res.text, base)
+            text, markdown = fetch_index(fetcher, source)
+            page = (sanitize_markdown if markdown else sanitize_html)(text, source.url)
             items = item_links(source, page)
         except Exception as exc:
             con.execute(

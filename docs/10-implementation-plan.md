@@ -161,12 +161,10 @@ Exit: real candidate counts per category from the free sources, at $0.
   - mentions: CNCF 1,488 · awesome-selfhosted 1,349 · GitHub 1,570 · Wikidata 233;
   - after merging: **4,036 candidates**, 245 of them confirmed by ≥ 2 sources;
   - all 10 KB components recognised;
-  - 9 anchor catalogs harvested.
+  - all 10 `harvest: auto` anchor catalogs harvested (GitHub READMEs are tried as `README.md`, then `readme.md` / `Readme.md`).
 - **Highest-scoring candidates not yet in the KB:** Caddy, NGINX, Prometheus, OpenSearch, Elasticsearch, Traefik, ClickHouse.
 - **Credentials:** Wikidata needs `KB_INGEST_CONTACT` (the repo URL is used); GitHub needs `GITHUB_TOKEN`.
-- **Catalog findings for the maintainer:**
-  - `awesome-system-design` returns 404 for its README;
-  - `distsys-for-fun-and-profit`, `google-sre-books` and `awesome-scalability` index pages aren't item lists, so `harvest: manual` may suit them better.
+- **Catalog finding for the maintainer:** `distsys-for-fun-and-profit`, `google-sre-books`, `awesome-scalability` and `awesome-system-design` index pages list chapters or sections, not items, so `harvest: manual` (or `usage: discovery`) may suit them better.
 
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|

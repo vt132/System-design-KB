@@ -13,7 +13,7 @@ _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't
   - harvesters: CNCF, awesome-selfhosted, Wikidata (QIDs checked live), GitHub GraphQL, anchor catalogs;
   - dedupe + importance score; `kb ingest harvest|score|report` + catalog grounding-gap report;
   - 126 tests; all CI checks pass in Docker;
-  - live run, all 4 sources: 4,036 candidates (245 from ≥ 2 sources), all 10 KB components recognised, 9 catalogs harvested (report in `.cache/ingest/report.md`, not committed). Wikidata: `KB_INGEST_CONTACT` = repo URL; GitHub: `GITHUB_TOKEN` from `gh auth token`.
+  - live run, all 4 sources: 4,036 candidates (245 from ≥ 2 sources), all 10 KB components recognised, all 10 auto catalogs harvested (report in `.cache/ingest/report.md`, not committed). Wikidata: `KB_INGEST_CONTACT` = repo URL; GitHub: `GITHUB_TOKEN` from `gh auth token`.
 - **M4 (merged, PR #3):** MCP (HTTP + stdio) + REST + raw pages, API keys, rate limit, ETag, demand log.
 - **M3:** `kbcore.query` (7 functions), `kb eval` + D26 gate vs `evals/baseline.json` (Recall@5 100, MRR 0.94).
 - **M2:** models, vocab, loader, validator, SQLite/FTS5 index, generators, `kb validate` / `kb build`.
@@ -23,7 +23,7 @@ _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't
 - **Repo:** `main` is protected (checks `check` + `docker`, 1 code-owner approval, linear history). Agents work on branches and commit; the maintainer pushes and merges.
 
 ## Open / blocked
-- **Catalog config (vocab, maintainer):** `awesome-system-design` README is 404; `distsys-for-fun-and-profit`, `google-sre-books` and `awesome-scalability` index pages aren't item lists, so `harvest: manual` may fit better.
+- **Catalog config (vocab, maintainer):** `distsys-for-fun-and-profit`, `google-sre-books`, `awesome-scalability` and `awesome-system-design` index pages list chapters or sections, not items, so `harvest: manual` may fit better.
 - **Q5 public hosting:** undecided → blocks M4-6 (deploy workflow) and the hosted part of M4-7. Deploying needs `KB_API_KEYS` and the public host in `KB_ALLOWED_HOSTS`.
 - **Self-sustaining cut:** the maintainer asked when the system becomes self-sustaining (answer: M7, plus parts of M8). A proposal to move watchers and the link monitor earlier is not written yet; it needs the maintainer's go-ahead.
 - `gh` is installed and logged in (vt132). In Git Bash call it as `"/c/Program Files/GitHub CLI/gh.exe"`.
