@@ -3,7 +3,7 @@
 _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch (200) submitted by the maintainer. M6-4 (L3 grounding + L4 identity checks) built and tested; ~22 of the 200 expected to be quarantined. Next: collect the batch (`kb ingest collect`), review the drafts, then M6-5 (risk classes + PR).
+**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch collected ($0.13): after schema and licence fixes + `kb ingest reprocess` ($0) → 137 drafts, 17 quarantined, 1 rejected. Next: maintainer reviews the drafts (`kb ingest drafts`), verify batch schema enforcement with a tiny batch, then M6-5 (risk classes + PR).
 
 ## Done
 - **M6-0 to M6-2 (branch `feat/m6-llm-workers`, not pushed):**

@@ -7,18 +7,29 @@ The JSON schema sent to Gemini constrains the shape; Gemini does not enforce str
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from kbcore.models import CATEGORY_PATTERN, SLUG_PATTERN
 
+_OPTIONAL_TEXT = ("reason", "category", "abstract", "what_it_is", "proposed_new_category")
+
 
 class TriageOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    """Lessons from the first batch (2026-12-07, 177 of 200 answers rejected):
+    - unknown fields are ignored, not fatal: nothing reads them, so the L2 guarantee (only these
+      fields are used) still holds; the schema sent to Gemini still says `additionalProperties:
+      false`;
+    - `reason` is required only when out of scope (the prompt asked for it only then);
+    - an empty string means "not given"."""
+
+    model_config = ConfigDict(
+        extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False}
+    )
 
     in_scope: bool
-    reason: Annotated[str, Field(min_length=3, max_length=300)]
+    reason: Annotated[str, Field(min_length=3, max_length=500)] | None = None
     category: Annotated[str, Field(pattern=CATEGORY_PATTERN)] | None = None
     abstract: Annotated[str, Field(min_length=10, max_length=300)] | None = None
     what_it_is: Annotated[str, Field(min_length=20, max_length=800)] | None = None  # stub body
@@ -26,8 +37,17 @@ class TriageOutput(BaseModel):
     proposed_new_category: Annotated[str, Field(max_length=120)] | None = None
     confidence: Annotated[float, Field(ge=0, le=1)]
 
+    @model_validator(mode="before")
+    @classmethod
+    def _empty_means_missing(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {k: (None if k in _OPTIONAL_TEXT and v == "" else v) for k, v in data.items()}
+        return data
+
     @model_validator(mode="after")
-    def _in_scope_needs_placement(self) -> TriageOutput:
+    def _required_by_scope(self) -> TriageOutput:
         if self.in_scope and None in (self.category, self.abstract, self.what_it_is):
             raise ValueError("an in-scope candidate needs a category, an abstract and what_it_is")
+        if not self.in_scope and self.reason is None:
+            raise ValueError("an out-of-scope candidate needs a reason")
         return self

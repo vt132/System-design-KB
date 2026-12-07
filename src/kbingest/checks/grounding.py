@@ -18,6 +18,7 @@ from importlib import resources
 
 import yaml
 
+from kbingest.checks.licences import any_osi, normalise
 from kbingest.harvest.base import host_of
 
 # Digit groups such as 3, 2.0, 10,000. A digit inside a word (S3, k8s) is not matched.
@@ -52,17 +53,23 @@ def _squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", text.lower())
 
 
-def unsupported_claims(generated: str, sources: Iterable[str]) -> list[str]:
-    """Specifics in LLM text that the source material doesn't contain."""
+def unsupported_claims(
+    generated: str, sources: Iterable[str], licences: Iterable[str] = ()
+) -> list[str]:
+    """Specifics in LLM text that the source material doesn't contain. An OSI-approved licence in
+    the harvested facts supports an "open source" claim."""
     source = "\n".join(sources)
     source_numbers = set(_NUMBER.findall(source))
     squashed = _squash(source)
+    osi = any_osi(licences)
     found = []
     for n in dict.fromkeys(_NUMBER.findall(generated)):
         if n not in source_numbers:
             found.append(f"number {n!r} is not in the source data")
     for pattern, key in _LICENCE_CLAIMS:
         m = pattern.search(generated)
+        if key == "opensource" and osi:
+            continue
         if m and not any(k in squashed for k in _LICENCE_KEY_ALIASES.get(key, (key,))):
             found.append(f"claim {m.group()!r} is not in the source data")
     return found
@@ -70,7 +77,7 @@ def unsupported_claims(generated: str, sources: Iterable[str]) -> list[str]:
 
 def licence_disagreement(by_source: Mapping[str, set[str]]) -> str | None:
     """Sources that state a licence must share at least one (dual licences overlap)."""
-    stated = {s: lic for s, lic in by_source.items() if lic}
+    stated = {s: norm for s, lic in by_source.items() if (norm := normalise(lic))}
     if len(stated) < 2:
         return None
     common = set.intersection(*stated.values())

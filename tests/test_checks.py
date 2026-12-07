@@ -145,3 +145,25 @@ def test_bad_outputs_are_quarantined() -> None:
 
     rejected = Draft("gh:o/memq", "memq", "data/kv", "text", "rejected", ["unknown category"])
     assert check(rejected, output(abstract="Serves 99 users.")) == rejected, "stays rejected"
+
+
+def test_licence_normalisation() -> None:
+    from kbingest.checks.licences import any_osi, normalise
+
+    genid = "http://www.wikidata.org/.well-known/genid/f633ed79"  # Wikidata's "unknown value"
+    assert normalise(["GPL-3.0", f"GPL-3.0-only;{genid}", "AGPL-3.0+"]) == {
+        "GPL-3.0-only", "AGPL-3.0-or-later"
+    }  # fmt: skip
+    # the Neo4j case from the first batch: same licence written two ways is not a disagreement
+    assert (
+        licence_disagreement({"github": {"GPL-3.0"}, "wikidata": {"GPL-3.0-only", genid}}) is None
+    )
+    assert any_osi(["Apache-2.0"]) and not any_osi(["BUSL-1.1", "SSPL-1.0"])
+
+
+def test_open_source_claim_is_supported_by_an_osi_licence() -> None:
+    claim = "An open-source metrics database."
+    assert unsupported_claims(claim, ["a metrics database"], ["Apache-2.0"]) == []
+    assert unsupported_claims(claim, ["a metrics database"], ["BUSL-1.1"]) == [
+        "claim 'open-source' is not in the source data"
+    ], "a source-available licence doesn't make it open source"

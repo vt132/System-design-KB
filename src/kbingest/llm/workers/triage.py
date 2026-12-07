@@ -40,6 +40,7 @@ from kbingest.checks.grounding import (
     unsupported_claims,
 )
 from kbingest.checks.identity import Reference, evidence, lookalikes, repo_path
+from kbingest.checks.licences import normalise
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import flag_injection, sanitize_markdown
 from kbingest.harvest.base import fetch_readme, github_repo, readme_urls
@@ -100,8 +101,10 @@ def select_candidates(con: sqlite3.Connection, limit: int, prompt_version: str) 
         "SELECT key, name, repo_url, homepage, wikidata_qid, importance, sources, categories "
         "FROM candidates c WHERE in_kb IS NULL "
         "AND (repo_url IS NOT NULL OR homepage IS NOT NULL) "
+        # Skip a valid answer from any prompt version (a prompt bump must not re-send good
+        # work) and a failed answer from this version; retry only failures of older versions.
         "AND NOT EXISTS (SELECT 1 FROM llm_outputs o WHERE o.task = ? AND o.subject = c.key "
-        "                AND o.prompt_version = ?) "
+        "                AND (o.valid = 1 OR o.prompt_version = ?)) "
         "AND NOT EXISTS (SELECT 1 FROM llm_batch_items i JOIN llm_batches b ON b.id = i.batch_id "
         "                WHERE i.subject = c.key AND b.task = ? "
         "                AND b.state IN ('submitting', 'submitted')) "
@@ -142,7 +145,7 @@ def facts_for(con: sqlite3.Connection, c: Candidate) -> Facts:
         "wikidata_qid = ?) OR (homepage IS NOT NULL AND homepage = ?)",
         (c.repo_url, c.wikidata_qid, c.homepage),
     ).fetchall()
-    licenses = sorted({x for r in rows if r[0] for x in str(r[0]).split(";") if x})
+    licenses = sorted(normalise(str(r[0]) for r in rows if r[0]))
     stars = [int(r[1]) for r in rows if r[1] is not None]
     dates = [d for r in rows for d in (_date(r[2]), _date(r[3])) if d]
     by_source: dict[str, set[str]] = {}
@@ -332,6 +335,8 @@ def make_draft(
         flag("quarantined", f"low confidence {out.confidence:.2f}")
     if out.proposed_new_category:
         reasons.append(f"proposes a new category: {out.proposed_new_category}")
+    if c.homepage and not c.homepage.startswith("https://"):
+        reasons.append(f"homepage {c.homepage} is not https; the repo is used instead")
 
     tags = list(dict.fromkeys(concepts[normalise_term(t)] for t in out.tags
                               if normalise_term(t) in concepts))  # fmt: skip
@@ -375,7 +380,12 @@ def make_draft(
 
 
 def draft_links(c: Candidate) -> dict[str, str]:
-    return {k: v for k, v in (("homepage", c.homepage), ("repo", github_repo(c.repo_url))) if v}
+    """Homepage and repo, https only (entries require it; plain http can be hijacked). Every
+    component needs a homepage (pinned identity), so a GitHub repo stands in for a missing or
+    non-https one."""
+    repo = github_repo(c.repo_url)
+    home = c.homepage if c.homepage and c.homepage.startswith("https://") else repo
+    return {k: v for k, v in (("homepage", home), ("repo", repo)) if v}
 
 
 # ------------------------------------------------------------------ L3 / L4 checks (M6-4)
@@ -446,7 +456,7 @@ def apply_checks(
         return draft
     sources = [readme or "", json.dumps(candidate_data(c, f), ensure_ascii=False)]
     generated = "\n".join([out.abstract or "", out.what_it_is or ""])
-    found = [f"L3: {r}" for r in unsupported_claims(generated, sources)]
+    found = [f"L3: {r}" for r in unsupported_claims(generated, sources, f.licenses)]
     if (disagreement := licence_disagreement(f.license_by_source)) is not None:
         found.append(f"L3: {disagreement}")
     found += [f"L3: {r}" for r in denylisted_links(draft_links(c), denylist)]

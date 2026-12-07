@@ -1,7 +1,7 @@
 """Entry point for the `kb` command.
 
 Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, score, report, prices,
-llm-check, triage, collect, drafts).
+llm-check, triage, collect, reprocess, drafts).
 """
 
 import dataclasses
@@ -498,4 +498,37 @@ def ingest_drafts(
                 target.write_text(text, encoding="utf-8", newline="\n")
                 written += 1
         typer.echo(f"wrote {written} draft files under {out}")
+    con.close()
+
+
+@ingest_app.command("reprocess")
+def ingest_reprocess(
+    batch: Annotated[
+        int | None, typer.Option("--batch", help="Batch id (default: every collected one).")
+    ] = None,
+    state: StateOption = DEFAULT_STATE,
+    kb: KbOption = Path("kb"),
+) -> None:
+    """Re-check stored triage answers with the current schema and rebuild their drafts.
+    No LLM call and no API key: use it after a schema or check fix."""
+    from collections import Counter
+
+    from kbingest.llm.batch import revalidate_batch
+    from kbingest.llm.schemas import TriageOutput
+    from kbingest.llm.workers.triage import drafts_from_outcomes
+    from kbingest.state import connect
+
+    con = connect(state)
+    ids = [batch] if batch is not None else [r[0] for r in con.execute(
+        "SELECT id FROM llm_batches WHERE task = 'triage' AND state = 'collected' ORDER BY id"
+    )]  # fmt: skip
+    for batch_id in ids:
+        outcomes = revalidate_batch(con, batch_id, TriageOutput)
+        valid = [o for o in outcomes if o.output]
+        in_scope = [o for o in valid if o.output and o.output.in_scope]
+        drafts = drafts_from_outcomes(con, outcomes, kb)
+        typer.echo(
+            f"batch {batch_id}: {len(outcomes)} answers, {len(valid)} valid, "
+            f"{len(in_scope)} in scope -> drafts {dict(Counter(d.status for d in drafts))}"
+        )
     con.close()

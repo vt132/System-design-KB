@@ -169,6 +169,41 @@ def test_triage_batch_to_drafts(tmp_path: Path, mini_kb: Path) -> None:
     assert select_candidates(con, 10, prompt.version) == [], "already triaged with this prompt"
 
 
+def test_reprocess_recovers_answers_after_a_schema_fix(tmp_path: Path, mini_kb: Path) -> None:
+    from kbingest.llm.batch import revalidate_batch
+
+    con = connect(tmp_path / "state.sqlite")
+    seed(con)
+    prompt = load_prompt("triage")
+    candidates = select_candidates(con, 1, prompt.version)  # MemQ
+    with Fetcher(con, transport=httpx.MockTransport(readme_server), sleep=lambda s: None) as f:
+        items = build_items(f, con, prompt_context(mini_kb, load_vocab(mini_kb)), candidates)
+    ledger = Ledger(con, 1.0, {"triage": 1.0})
+    client = LLMClient(FakeBackend([]), ledger, con, {"m": PRICE}, price_guard=lambda c, m: None)
+    backend = FakeBatchBackend(lambda r: ANSWERS["MemQ"], usage=lambda r, t: Usage(1000, 100, 0))
+    batch = submit_batch(client, backend, task="triage", config=CONFIG, prompt=prompt,
+                         items=items, schema=TriageOutput)  # fmt: skip
+    assert collect_batch(client, backend, batch, TriageOutput) is not None
+    # Simulate what the first real batch looked like: stored as invalid by an older schema.
+    con.execute("UPDATE llm_outputs SET valid = 0, error = 'old schema'")
+    con.execute("UPDATE ledger SET invalid_outputs = 1")
+    con.execute("DELETE FROM drafts")
+    assert len(select_candidates(con, 10, "triage@2+old")) == 4, "older failures are retried"
+    assert "gh:o/memq" not in {c.key for c in select_candidates(con, 10, prompt.version)}
+
+    (outcome,) = revalidate_batch(con, batch, TriageOutput)
+    assert outcome.output is not None and outcome.output.category == "data/kv"
+    assert con.execute("SELECT valid, error FROM llm_outputs").fetchone() == (1, None)
+    assert con.execute("SELECT invalid_outputs FROM ledger").fetchone() == (0,)
+    (draft,) = drafts_from_outcomes(con, [outcome], mini_kb, now=NOW)
+    assert draft.status == "draft"
+    # 1000 in x $0.15/M + 100 out x $1.25/M = $0.000150 + $0.000125, and nothing new
+    assert ledger.spent() == pytest.approx(0.000275)
+    assert "gh:o/memq" not in {c.key for c in select_candidates(con, 10, "triage@9+new")}, (
+        "a valid answer is never re-sent, even under a newer prompt"
+    )
+
+
 def test_failed_submit_releases_the_reservation(tmp_path: Path) -> None:
     con = connect(tmp_path / "state.sqlite")
     seed(con)
@@ -222,6 +257,23 @@ def test_only_the_excerpt_sent_to_the_llm_is_flagged(tmp_path: Path) -> None:
     with Fetcher(con, transport=httpx.MockTransport(server), sleep=lambda s: None) as f:
         assert flags(f, "late") == (), "text the model never reads can't steer it"
         assert "ignore previous instructions" in flags(f, "early")
+
+
+def test_non_https_homepage_falls_back_to_the_repo(mini_kb: Path) -> None:
+    from kbingest.llm.workers.triage import Candidate, known_names, make_draft
+
+    c = Candidate("gh:o/memq", "MemQ", "https://github.com/o/memq", "http://memq.example",
+                  None, 1.0, ["cncf", "github"], [])  # fmt: skip
+    known, concepts = known_names(mini_kb)
+    out = TriageOutput.model_validate_json(ANSWERS["MemQ"])
+    draft = make_draft(c, Facts(), out, suspicious=(), vocab=load_vocab(mini_kb), known=known,
+                       concepts=concepts, now=NOW)  # fmt: skip
+    assert draft is not None
+    links = yaml.safe_load(draft.text.split("---\n")[1])["links"]
+    assert links == {"homepage": "https://github.com/o/memq", "repo": "https://github.com/o/memq"}
+    assert "homepage http://memq.example is not https; the repo is used instead" in draft.reasons
+    (validated,) = validate_drafts([draft], mini_kb)
+    assert validated.status == "draft", validated.reasons
 
 
 def test_small_helpers() -> None:

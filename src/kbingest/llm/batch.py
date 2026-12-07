@@ -10,11 +10,12 @@ expire at the provider and come back with no results (cost $0).
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from kbingest.llm.client import (
     LLMClient,
@@ -310,3 +311,50 @@ def collect_batch[O: BaseModel](
     failed = status.state not in HAS_RESULTS
     _set_state(client, batch_id, "failed" if failed else "collected", status.error)
     return [outcomes[k] for k in sorted(outcomes, key=int)]
+
+
+def revalidate_batch[O: BaseModel](
+    con: sqlite3.Connection, batch_id: int, schema: type[O]
+) -> list[BatchOutcome[O]]:
+    """Re-check a collected batch's stored answers against the current schema: no LLM call,
+    $0. Used after a schema fix (the first real batch lost 177 of 200 answers to a schema that
+    was stricter than the prompt). Updates `llm_outputs` and the ledger's invalid count."""
+    row = con.execute(
+        "SELECT ledger_id, state FROM llm_batches WHERE id = ?", (batch_id,)
+    ).fetchone()
+    if row is None or row[1] != "collected":
+        raise ValueError(f"batch {batch_id} has no collected results")
+    reservation = row[0]
+    suspicious = {
+        subject: tuple(json.loads(sus))
+        for subject, sus in con.execute(
+            "SELECT subject, suspicious FROM llm_batch_items WHERE batch_id = ?", (batch_id,)
+        )
+    }
+    outcomes: list[BatchOutcome[O]] = []
+    invalid = 0
+    rows = con.execute(
+        "SELECT id, subject, output FROM llm_outputs WHERE ledger_id = ? ORDER BY id",
+        (reservation,),
+    ).fetchall()
+    for output_id, subject, text in rows:
+        output: O | None
+        try:
+            output, error = schema.model_validate_json(text), None
+        except ValidationError as exc:
+            output, error = None, str(exc).splitlines()[0][:500]
+        con.execute(
+            "UPDATE llm_outputs SET valid = ?, output = ?, error = ? WHERE id = ?",
+            (
+                int(output is not None),
+                json.dumps(output.model_dump(mode="json")) if output else text,
+                error,
+                output_id,
+            ),
+        )
+        invalid += output is None
+        outcomes.append(
+            BatchOutcome(subject, output, error, output_id, suspicious.get(subject, ()))
+        )
+    con.execute("UPDATE ledger SET invalid_outputs = ? WHERE id = ?", (invalid, reservation))
+    return outcomes

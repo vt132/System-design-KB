@@ -143,15 +143,25 @@ def test_triage_prompt_marks_untrusted_data() -> None:
 
 
 def test_triage_schema() -> None:
-    assert TriageOutput.model_validate_json(OK).category == "messaging/broker"
-    out_of_scope = {"in_scope": False, "reason": "a JS library", "confidence": 0.8}
-    assert TriageOutput.model_validate(out_of_scope).category is None
+    ok = json.loads(OK)
+    assert TriageOutput.model_validate(ok).category == "messaging/broker"
+    # Lessons from the first real batch (177 of 200 answers lost to over-strict validation):
+    first_batch_shapes = (
+        {**ok, "name": "RabbitMQ", "regions": []},  # extra fields: ignored, never used
+        {**ok, "reason": None},  # in scope: the prompt only asked for a reason when out
+        {**ok, "reason": "", "proposed_new_category": ""},  # empty means "not given"
+    )
+    for shape in first_batch_shapes:
+        out = TriageOutput.model_validate(shape)
+        assert not hasattr(out, "name") and out.proposed_new_category is None
     for bad in ({"in_scope": True, "reason": "x y", "confidence": 0.5},  # no placement
-                {**json.loads(OK), "abstract": "x" * 301},  # Gemini doesn't enforce maxLength
-                {**json.loads(OK), "tags": ["Not A Slug"]},
-                {**json.loads(OK), "verdict": "add it"}):  # fmt: skip
+                {"in_scope": False, "confidence": 0.9},  # out of scope needs a reason
+                {k: v for k, v in ok.items() if k != "confidence"},
+                {**ok, "abstract": "x" * 301},  # Gemini doesn't enforce maxLength
+                {**ok, "tags": ["Not A Slug"]}):  # fmt: skip
         with pytest.raises(ValueError):
             TriageOutput.model_validate(bad)
+    assert gemini_schema(TriageOutput)["additionalProperties"] is False, "still asked for"
 
 
 def test_gemini_schema_keeps_only_supported_keywords() -> None:
