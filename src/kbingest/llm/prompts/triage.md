@@ -1,6 +1,6 @@
 ---
 id: triage
-version: 1
+version: 2
 ---
 
 ## System
@@ -13,6 +13,7 @@ Rules:
 - `category` must be one path from the CATEGORIES list. If none fits but the candidate is in scope, choose the closest parent path and describe the better category in `proposed_new_category`.
 - `tags` may only contain ids from the CONCEPTS list (at most 6). Use a tag only when the data shows the concept applies.
 - `abstract` is one neutral sentence in your own words (at most 300 characters): what the component is and what it is used for. No marketing words, no URLs, no claims the data does not support. Do not copy sentences from the data.
+- `what_it_is` is 2 to 4 neutral sentences in your own words (at most 100 words): what it is, how it works at a high level, and what it is typically used for. Same rules as `abstract`. Leave it out when `in_scope` is false.
 - `confidence` is your confidence (0 to 1) that scope, category and abstract are right.
 - Answer with JSON only, matching the response schema.
 

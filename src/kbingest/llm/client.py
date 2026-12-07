@@ -124,24 +124,28 @@ class GeminiBackend:
         self._client = genai.Client(api_key=api_key)
 
     def generate(self, request: LLMRequest) -> LLMResponse:
-        from google.genai import types
-
-        config = types.GenerateContentConfig(
-            system_instruction=request.system,
-            temperature=request.temperature,
-            max_output_tokens=request.max_output_tokens,
-            response_mime_type="application/json",
-            response_json_schema=request.json_schema,
-            thinking_config=(
-                types.ThinkingConfig(thinking_budget=request.thinking_budget)
-                if request.thinking_budget is not None
-                else None
-            ),
-        )
         resp = self._client.models.generate_content(
-            model=request.model, contents=request.prompt, config=config
+            model=request.model, contents=request.prompt, config=gemini_config(request)
         )
         return LLMResponse(resp.text or "", usage_from(resp.usage_metadata), resp.model_version)
+
+
+def gemini_config(request: LLMRequest) -> Any:
+    """GenerateContentConfig for one request: JSON schema output, limits, no tools."""
+    from google.genai import types
+
+    return types.GenerateContentConfig(
+        system_instruction=request.system,
+        temperature=request.temperature,
+        max_output_tokens=request.max_output_tokens,
+        response_mime_type="application/json",
+        response_json_schema=request.json_schema,
+        thinking_config=(
+            types.ThinkingConfig(thinking_budget=request.thinking_budget)
+            if request.thinking_budget is not None
+            else None
+        ),
+    )
 
 
 def usage_from(meta: Any) -> Usage:
@@ -213,13 +217,17 @@ class LLMClient:
         except Exception:
             self.ledger.release(reservation)
             raise
-        output: O | None
-        try:
-            output, error = schema.model_validate_json(response.text), None
-        except ValidationError as exc:
-            output, error = None, str(exc).splitlines()[0][:500]
         usage = response.usage
         cost = price.cost(usage.input_tokens, usage.billed_output_tokens)
+        output, error, output_id = self.record(
+            task=task,
+            config=config,
+            subject=subject,
+            prompt_version=prompt.version,
+            ledger_id=reservation,
+            text=response.text,
+            schema=schema,
+        )
         self.ledger.settle(
             reservation,
             input_tokens=usage.input_tokens,
@@ -228,6 +236,26 @@ class LLMClient:
             cost_usd=cost,
             invalid_outputs=0 if output else 1,
         )
+        return Outcome(output, error, usage, cost, prompt.version, output_id)
+
+    def record[O: BaseModel](
+        self,
+        *,
+        task: str,
+        config: TaskConfig,
+        subject: str,
+        prompt_version: str,
+        ledger_id: int,
+        text: str,
+        schema: type[O],
+    ) -> tuple[O | None, str | None, int]:
+        """Validate one answer and store it in `llm_outputs` (valid or not) with its prompt
+        version; returns (output or None, error, row id). Used by single calls and batches."""
+        output: O | None
+        try:
+            output, error = schema.model_validate_json(text), None
+        except ValidationError as exc:
+            output, error = None, str(exc).splitlines()[0][:500]
         cur = self.con.execute(
             "INSERT INTO llm_outputs (ts, queue, task, subject, model, prompt_version, "
             "ledger_id, valid, output, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -237,11 +265,11 @@ class LLMClient:
                 task,
                 subject,
                 config.model,
-                prompt.version,
-                reservation,
+                prompt_version,
+                ledger_id,
                 int(output is not None),
-                json.dumps(output.model_dump(mode="json")) if output else response.text,
+                json.dumps(output.model_dump(mode="json")) if output else text,
                 error,
             ),
         )
-        return Outcome(output, error, usage, cost, prompt.version, int(cur.lastrowid or 0))
+        return output, error, int(cur.lastrowid or 0)

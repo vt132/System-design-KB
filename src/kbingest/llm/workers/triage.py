@@ -1,0 +1,415 @@
+"""Triage worker: top candidates -> one Batch API job -> stub drafts (docs/04 §4.4, docs/10 M6-3).
+
+1. `select_candidates`: highest importance, not in the KB, not triaged with this prompt version,
+   not in a batch that is still running.
+2. `build_items`: candidate facts plus the sanitized start of the README. Injection phrases found
+   by the sanitizer travel with the item and quarantine its draft (docs/08 L1).
+3. `submit_batch` / `collect_batch` (llm/batch.py): price guard, ledger, validation, recording.
+4. `make_draft`: the LLM provides only category, abstract, tags and the "What it is" text. Links,
+   licence and maintenance come from the harvested data (docs/08 L3: key facts from structured
+   sources). Each draft is checked (taxonomy, tags, serve-safe rules, id collisions, confidence)
+   and then validated with `kb validate` on a temporary copy of the KB.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+import shutil
+import sqlite3
+import tempfile
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from kbcore.loader import load_kb
+from kbcore.models import Concept, Kind
+from kbcore.query import normalise_term
+from kbcore.validate import validate_kb
+from kbcore.validate.serve_safe import HIDDEN, HTML, INSTRUCTIONS, MARKETING, URL
+from kbcore.vocab import Vocab, load_vocab
+from kbingest.fetch.client import Fetcher, FetchError
+from kbingest.fetch.sanitize import sanitize_markdown
+from kbingest.harvest.base import fetch_readme, github_repo
+from kbingest.llm.batch import BatchItem, BatchOutcome
+from kbingest.llm.schemas import TriageOutput
+from kbingest.state import utcnow
+
+TASK = "triage"
+README_CHARS = 4000
+MIN_CONFIDENCE = 0.5  # below this a draft is quarantined (to be tuned from real outputs, D24)
+ACTIVE_DAYS, INACTIVE_DAYS = 183, 548  # maintenance facet rules (kb/vocab/facets/_shared.yaml)
+
+
+@dataclass(frozen=True)
+class Candidate:
+    key: str
+    name: str
+    repo_url: str | None
+    homepage: str | None
+    wikidata_qid: str | None
+    importance: float
+    sources: list[str]
+    categories: list[str]
+
+
+@dataclass(frozen=True)
+class Facts:
+    """Deterministic facts about a candidate from its harvested mentions."""
+
+    licenses: list[str] = field(default_factory=list)
+    stars: int | None = None
+    last_activity: dt.datetime | None = None
+    archived: bool = False
+
+
+@dataclass(frozen=True)
+class Draft:
+    subject: str
+    entry_id: str
+    category: str
+    text: str
+    status: str  # draft | quarantined | rejected
+    reasons: list[str]
+    llm_output_id: int | None = None
+
+    @property
+    def rel_path(self) -> str:
+        return f"components/{self.category}/{self.entry_id}.md"
+
+
+# ---------------------------------------------------------------------------------- selection
+
+
+def select_candidates(con: sqlite3.Connection, limit: int, prompt_version: str) -> list[Candidate]:
+    rows = con.execute(
+        "SELECT key, name, repo_url, homepage, wikidata_qid, importance, sources, categories "
+        "FROM candidates c WHERE in_kb IS NULL "
+        "AND (repo_url IS NOT NULL OR homepage IS NOT NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM llm_outputs o WHERE o.task = ? AND o.subject = c.key "
+        "                AND o.prompt_version = ?) "
+        "AND NOT EXISTS (SELECT 1 FROM llm_batch_items i JOIN llm_batches b ON b.id = i.batch_id "
+        "                WHERE i.subject = c.key AND b.task = ? "
+        "                AND b.state IN ('submitting', 'submitted')) "
+        "ORDER BY importance DESC, key LIMIT ?",
+        (TASK, prompt_version, TASK, limit),
+    ).fetchall()
+    return [_candidate(r) for r in rows]
+
+
+def load_candidate(con: sqlite3.Connection, key: str) -> Candidate | None:
+    row = con.execute(
+        "SELECT key, name, repo_url, homepage, wikidata_qid, importance, sources, categories "
+        "FROM candidates WHERE key = ?",
+        (key,),
+    ).fetchone()
+    return _candidate(row) if row else None
+
+
+def _candidate(r: tuple[Any, ...]) -> Candidate:
+    return Candidate(r[0], r[1], r[2], r[3], r[4], float(r[5]), json.loads(r[6]), json.loads(r[7]))
+
+
+def _date(value: str | None) -> dt.datetime | None:
+    if not value:
+        return None
+    try:
+        d = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=dt.UTC)
+
+
+def facts_for(con: sqlite3.Connection, c: Candidate) -> Facts:
+    rows = con.execute(
+        "SELECT license, stars, pushed_at, last_release, archived FROM mentions "
+        "WHERE (repo_url IS NOT NULL AND repo_url = ?) OR (wikidata_qid IS NOT NULL AND "
+        "wikidata_qid = ?) OR (homepage IS NOT NULL AND homepage = ?)",
+        (c.repo_url, c.wikidata_qid, c.homepage),
+    ).fetchall()
+    licenses = sorted({x for r in rows if r[0] for x in str(r[0]).split(";") if x})
+    stars = [int(r[1]) for r in rows if r[1] is not None]
+    dates = [d for r in rows for d in (_date(r[2]), _date(r[3])) if d]
+    return Facts(
+        licenses=licenses,
+        stars=max(stars) if stars else None,
+        last_activity=max(dates) if dates else None,
+        archived=any(r[4] for r in rows),
+    )
+
+
+# ------------------------------------------------------------------------------- prompt input
+
+
+@dataclass(frozen=True)
+class PromptContext:
+    scope: str
+    categories: str
+    concepts: str
+
+
+def prompt_context(kb_root: Path, vocab: Vocab) -> PromptContext:
+    """scope.md (verbatim, docs/04 §4.4), component categories and concept ids."""
+    scope_file = kb_root.parent / "scope.md"
+    scope = scope_file.read_text(encoding="utf-8") if scope_file.is_file() else ""
+    cats = vocab.categories[Kind.COMPONENT]
+    concepts = sorted(
+        d.entry.id for d in load_kb(kb_root).documents if isinstance(d.entry, Concept)
+    )
+    return PromptContext(
+        scope=scope.strip(),
+        categories="\n".join(f"{p}: {c.title}" for p, c in sorted(cats.items())),
+        concepts=", ".join(concepts),
+    )
+
+
+def readme_excerpt(fetcher: Fetcher, c: Candidate) -> tuple[str, tuple[str, ...]]:
+    """(sanitized start of the README, injection phrases found). No network beyond GitHub."""
+    if not github_repo(c.repo_url):
+        return "(no README: not a GitHub project)", ()
+    try:
+        text = fetch_readme(fetcher, c.repo_url)
+    except FetchError as exc:
+        return f"(README not available: HTTP {exc.status})", ()
+    if text is None:
+        return "(no README found)", ()
+    clean = sanitize_markdown(text, github_repo(c.repo_url))
+    return clean.text[:README_CHARS], clean.suspicious
+
+
+def build_items(
+    fetcher: Fetcher, con: sqlite3.Connection, ctx: PromptContext, candidates: Iterable[Candidate]
+) -> list[BatchItem]:
+    items = []
+    for c in candidates:
+        f = facts_for(con, c)
+        readme, suspicious = readme_excerpt(fetcher, c)
+        data = {
+            "name": c.name,
+            "repository": c.repo_url,
+            "homepage": c.homepage,
+            "licenses": f.licenses,
+            "stars": f.stars,
+            "listed_by": c.sources,
+            "source_categories": c.categories[:8],
+        }
+        values = {
+            "scope": ctx.scope,
+            "categories": ctx.categories,
+            "concepts": ctx.concepts,
+            "candidate": json.dumps(data, ensure_ascii=False, indent=1),
+            "readme": readme,
+        }
+        items.append(BatchItem(c.key, values, suspicious))
+    return items
+
+
+# --------------------------------------------------------------------------------------- drafts
+
+
+def slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return re.sub(r"-{2,}", "-", slug)
+
+
+def known_names(kb_root: Path) -> tuple[set[str], dict[str, str]]:
+    """(normalised ids and aliases of every entry, concept term -> concept id). A draft id must
+    not collide with the first; tags may only name concepts (D6)."""
+    names: set[str] = set()
+    concepts: dict[str, str] = {}
+    for d in load_kb(kb_root).documents:
+        terms = {normalise_term(t) for t in (d.entry.id, *d.entry.aliases)}
+        names |= terms
+        if isinstance(d.entry, Concept):
+            concepts.update(dict.fromkeys(terms, d.entry.id))
+    return names, concepts
+
+
+def _lint(field_name: str, text: str) -> list[str]:
+    """The serve-safe rules (docs/08 L5) applied to one generated field."""
+    found = []
+    for label, pattern in (("URL", URL), ("HTML", HTML), ("hidden characters", HIDDEN),
+                           ("marketing language", MARKETING)):  # fmt: skip
+        if pattern.search(text):
+            found.append(f"{field_name}: {label}")
+    if any(p.search(text) for p in INSTRUCTIONS):
+        found.append(f"{field_name}: text addressed to AI agents")
+    return found
+
+
+def maintenance(f: Facts, now: dt.datetime) -> str | None:
+    if f.archived:
+        return "archived"
+    if f.last_activity is None:
+        return None
+    days = (now - f.last_activity).days
+    if days <= ACTIVE_DAYS:
+        return "active"
+    if days >= INACTIVE_DAYS:
+        return "inactive"
+    return None
+
+
+def make_draft(
+    c: Candidate,
+    f: Facts,
+    out: TriageOutput,
+    *,
+    suspicious: tuple[str, ...],
+    vocab: Vocab,
+    known: set[str],
+    concepts: dict[str, str],
+    now: dt.datetime,
+    llm_output_id: int | None = None,
+) -> Draft | None:
+    """A stub draft for an in-scope answer (None when out of scope)."""
+    if not out.in_scope or not out.category or not out.abstract or not out.what_it_is:
+        return None
+    entry_id = slugify(c.name) or slugify(c.key.split("/")[-1])
+    reasons: list[str] = []
+    status = "draft"
+
+    def flag(level: str, reason: str) -> None:
+        nonlocal status
+        reasons.append(reason)
+        if level == "rejected" or status == "draft":
+            status = level
+
+    if not vocab.has_category(Kind.COMPONENT, out.category):
+        flag("rejected", f"unknown category {out.category!r}")
+    if normalise_term(entry_id) in known or normalise_term(c.name) in known:
+        flag("rejected", f"id {entry_id!r} collides with an existing entry or alias")
+    for problem in _lint("abstract", out.abstract) + _lint("what_it_is", out.what_it_is):
+        flag("quarantined", problem)
+    if suspicious:
+        flag("quarantined", f"source text flagged: {', '.join(suspicious)}")
+    if out.confidence < MIN_CONFIDENCE:
+        flag("quarantined", f"low confidence {out.confidence:.2f}")
+    if out.proposed_new_category:
+        reasons.append(f"proposes a new category: {out.proposed_new_category}")
+
+    tags = list(dict.fromkeys(concepts[normalise_term(t)] for t in out.tags
+                              if normalise_term(t) in concepts))  # fmt: skip
+    dropped = [t for t in out.tags if normalise_term(t) not in concepts]
+    if dropped:
+        reasons.append(f"dropped unknown tags: {', '.join(dropped)}")
+
+    facets: dict[str, Any] = {}
+    allowed = vocab.facets_for(out.category) if status != "rejected" else {}
+    if "license" in allowed:
+        licenses = [x for x in f.licenses if x in allowed["license"].values]
+        if licenses:
+            facets["license"] = licenses
+    state = maintenance(f, now)
+    if state and "maintenance" in allowed and state in allowed["maintenance"].values:
+        facets["maintenance"] = state
+
+    links = {k: v for k, v in (("homepage", c.homepage), ("repo", github_repo(c.repo_url))) if v}
+    front: dict[str, Any] = {
+        "id": entry_id,
+        "kind": "component",
+        "level": "stub",
+        "reviewed": False,
+        "category": out.category,
+        "abstract": out.abstract,
+    }
+    if tags:
+        front["tags"] = tags
+    if facets:
+        front["facets"] = facets
+    if links:
+        front["links"] = links
+    text = (
+        "---\n"
+        + yaml.safe_dump(front, sort_keys=False, allow_unicode=True, width=100)
+        + "---\n\n## What it is\n\n"
+        + out.what_it_is.strip()
+        + "\n"
+    )
+    return Draft(c.key, entry_id, out.category, text, status, reasons, llm_output_id)
+
+
+def validate_drafts(drafts: list[Draft], kb_root: Path) -> list[Draft]:
+    """Run the full `kb validate` on a temporary copy of the KB with the non-rejected drafts
+    added; drafts with errors become `rejected`."""
+    candidates = [d for d in drafts if d.status != "rejected"]
+    if not candidates:
+        return drafts
+    errors: dict[str, list[str]] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "kb"
+        shutil.copytree(kb_root, root, ignore=shutil.ignore_patterns("_index.md"))
+        for d in candidates:
+            target = root / d.rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(d.text, encoding="utf-8", newline="\n")
+        for issue in validate_kb(root).errors:
+            errors.setdefault(issue.path, []).append(f"kb validate: {issue.rule}: {issue.message}")
+    return [
+        replace(d, status="rejected", reasons=d.reasons + errors[d.rel_path])
+        if d.rel_path in errors and d.status != "rejected"
+        else d
+        for d in drafts
+    ]
+
+
+def store_drafts(con: sqlite3.Connection, drafts: Iterable[Draft]) -> None:
+    con.executemany(
+        "INSERT INTO drafts (subject, entry_id, category, rel_path, text, status, reasons, "
+        "llm_output_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(subject) DO UPDATE SET entry_id=excluded.entry_id, "
+        "category=excluded.category, rel_path=excluded.rel_path, text=excluded.text, "
+        "status=excluded.status, reasons=excluded.reasons, "
+        "llm_output_id=excluded.llm_output_id, created_at=excluded.created_at",
+        [
+            (
+                d.subject,
+                d.entry_id,
+                d.category,
+                d.rel_path,
+                d.text,
+                d.status,
+                json.dumps(d.reasons, ensure_ascii=False),
+                d.llm_output_id,
+                utcnow(),
+            )
+            for d in drafts
+        ],
+    )
+
+
+def drafts_from_outcomes(
+    con: sqlite3.Connection,
+    outcomes: list[BatchOutcome[TriageOutput]],
+    kb_root: Path,
+    now: dt.datetime | None = None,
+) -> list[Draft]:
+    """Turn one collected triage batch into validated, stored drafts."""
+    now = now or dt.datetime.now(dt.UTC)
+    vocab = load_vocab(kb_root)
+    known, concepts = known_names(kb_root)
+    drafts = []
+    for o in outcomes:
+        c = load_candidate(con, o.subject)
+        if o.output is None or c is None:
+            continue
+        draft = make_draft(
+            c,
+            facts_for(con, c),
+            o.output,
+            suspicious=o.suspicious,
+            vocab=vocab,
+            known=known,
+            concepts=concepts,
+            now=now,
+            llm_output_id=o.output_id,
+        )
+        if draft:
+            drafts.append(draft)
+    drafts = validate_drafts(drafts, kb_root)
+    store_drafts(con, drafts)
+    return drafts

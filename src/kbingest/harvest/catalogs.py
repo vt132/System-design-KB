@@ -23,7 +23,7 @@ from kbcore.query import normalise_term
 from kbcore.vocab import ConceptSource, load_vocab
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import Link, Sanitized, sanitize_html, sanitize_markdown
-from kbingest.harvest.base import Harvester, github_repo, homepage_id, host_of
+from kbingest.harvest.base import Harvester, fetch_readme, github_repo, homepage_id, host_of
 
 _NOISE = re.compile(
     r"^(?:click|here|pdf|download|edit|sign in|log ?in|next|previous|back|home|more|"
@@ -32,30 +32,14 @@ _NOISE = re.compile(
 )
 
 
-# raw.githubusercontent.com is case-sensitive, and some repos use readme.md.
-README_NAMES = ("README.md", "readme.md", "Readme.md")
-
-
-def index_urls(source: ConceptSource) -> tuple[list[str], bool]:
-    """(URLs to try in order, is_markdown). GitHub repos are read through their raw README."""
-    repo = github_repo(source.url)
-    if repo:
-        owner_repo = repo.removeprefix("https://github.com/")
-        base = f"https://raw.githubusercontent.com/{owner_repo}/HEAD/"
-        return [base + name for name in README_NAMES], True
-    return [source.url], False
-
-
 def fetch_index(fetcher: Fetcher, source: ConceptSource) -> tuple[str, bool]:
-    """(text, is_markdown) of the catalog's index; a 404 moves on to the next README spelling."""
-    urls, markdown = index_urls(source)
-    for i, url in enumerate(urls):
-        try:
-            return fetcher.get(url, api=markdown).text, markdown  # raw READMEs are data files
-        except FetchError as exc:
-            if exc.status != 404 or i == len(urls) - 1:
-                raise
-    raise AssertionError("unreachable")  # pragma: no cover
+    """(text, is_markdown) of the catalog's index: a GitHub README, or the index page."""
+    if github_repo(source.url):
+        text = fetch_readme(fetcher, source.url)
+        if text is None:
+            raise FetchError(source.url, "no README (tried README.md, readme.md, Readme.md)", 404)
+        return text, True
+    return fetcher.get(source.url).text, False
 
 
 def in_scope(source: ConceptSource, url: str) -> bool:

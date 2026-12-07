@@ -1,0 +1,312 @@
+"""Batch LLM jobs (Gemini Batch API, half price; docs/05 §5.6, docs/10 M6-3).
+
+`submit_batch`: price guard -> reserve the whole batch's worst case in the ledger -> one provider
+job. `collect_batch`: once the job is done, validate and record every answer (the same
+`LLMClient.record` as single calls), then settle the ledger with the summed real usage at batch
+prices. A job that fails before it starts releases the reservation; jobs that run past 48 hours
+expire at the provider and come back with no results (cost $0).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from pydantic import BaseModel
+
+from kbingest.llm.client import (
+    LLMClient,
+    LLMRequest,
+    LLMResponse,
+    Usage,
+    estimate_input_tokens,
+    gemini_config,
+    gemini_schema,
+    usage_from,
+)
+from kbingest.llm.config import TaskConfig
+from kbingest.llm.ledger import Price
+from kbingest.llm.prompts import Prompt
+from kbingest.state import utcnow
+
+TERMINAL = frozenset(
+    {"JOB_STATE_SUCCEEDED", "JOB_STATE_PARTIALLY_SUCCEEDED", "JOB_STATE_FAILED",
+     "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"}
+)  # fmt: skip
+HAS_RESULTS = frozenset({"JOB_STATE_SUCCEEDED", "JOB_STATE_PARTIALLY_SUCCEEDED"})
+
+
+@dataclass(frozen=True)
+class BatchStatus:
+    state: str  # provider state, e.g. JOB_STATE_RUNNING
+    error: str | None = None
+
+    @property
+    def done(self) -> bool:
+        return self.state in TERMINAL
+
+
+@dataclass(frozen=True)
+class BatchResult:
+    key: str
+    response: LLMResponse | None
+    error: str | None = None
+
+
+class BatchBackend(Protocol):
+    def submit(self, model: str, requests: list[tuple[str, LLMRequest]], name: str) -> str: ...
+    def status(self, job_name: str) -> BatchStatus: ...
+    def results(self, job_name: str) -> list[BatchResult]: ...
+
+
+class GeminiBatchBackend:
+    """Inline requests (< 20 MB per job), each with its key in `metadata` (google-genai 3.7.0)."""
+
+    def __init__(self, api_key: str) -> None:
+        from google import genai
+
+        self._client = genai.Client(api_key=api_key)
+
+    def submit(self, model: str, requests: list[tuple[str, LLMRequest]], name: str) -> str:
+        from google.genai import types
+
+        src = [
+            types.InlinedRequest(contents=r.prompt, config=gemini_config(r), metadata={"key": k})
+            for k, r in requests
+        ]
+        job = self._client.batches.create(
+            model=model, src=src, config=types.CreateBatchJobConfig(display_name=name)
+        )
+        return str(job.name)
+
+    def status(self, job_name: str) -> BatchStatus:
+        job = self._client.batches.get(name=job_name)
+        state = job.state.name if job.state else "JOB_STATE_UNSPECIFIED"
+        return BatchStatus(state, str(job.error) if job.error else None)
+
+    def results(self, job_name: str) -> list[BatchResult]:
+        job = self._client.batches.get(name=job_name)
+        out = []
+        for r in (job.dest.inlined_responses if job.dest else None) or []:
+            key = (r.metadata or {}).get("key", "")
+            if r.error or r.response is None:
+                out.append(BatchResult(key, None, str(r.error.message if r.error else "empty")))
+                continue
+            resp = r.response
+            text = resp.text or ""
+            out.append(
+                BatchResult(key, LLMResponse(text, usage_from(resp.usage_metadata), None), None)
+            )
+        return out
+
+
+@dataclass
+class FakeBatchBackend:
+    """For tests: answers each request with `answer(request)`; jobs finish after `polls` checks."""
+
+    answer: Callable[[LLMRequest], str | Exception]
+    usage: Callable[[LLMRequest, str], Usage] = lambda req, text: Usage(
+        len(req.system + req.prompt) // 4, len(text) // 4
+    )
+    polls: int = 1
+    final_state: str = "JOB_STATE_SUCCEEDED"
+    jobs: dict[str, list[tuple[str, LLMRequest]]] = field(default_factory=dict)
+    _checks: dict[str, int] = field(default_factory=dict)
+
+    def submit(self, model: str, requests: list[tuple[str, LLMRequest]], name: str) -> str:
+        job = f"batches/{len(self.jobs) + 1}"
+        self.jobs[job] = requests
+        return job
+
+    def status(self, job_name: str) -> BatchStatus:
+        self._checks[job_name] = self._checks.get(job_name, 0) + 1
+        done = self._checks[job_name] >= self.polls
+        return BatchStatus(self.final_state if done else "JOB_STATE_RUNNING")
+
+    def results(self, job_name: str) -> list[BatchResult]:
+        out = []
+        for key, req in self.jobs[job_name]:
+            answer = self.answer(req)
+            if isinstance(answer, Exception):
+                out.append(BatchResult(key, None, str(answer)))
+            else:
+                out.append(BatchResult(key, LLMResponse(answer, self.usage(req, answer))))
+        return out
+
+
+@dataclass(frozen=True)
+class BatchItem:
+    subject: str
+    values: dict[str, str]
+    suspicious: tuple[str, ...] = ()  # injection phrases flagged in the item's source data
+
+
+@dataclass(frozen=True)
+class BatchOutcome[O: BaseModel]:
+    subject: str
+    output: O | None
+    error: str | None
+    output_id: int | None
+    suspicious: tuple[str, ...]
+
+
+def estimate_batch(
+    price: Price,
+    config: TaskConfig,
+    prompt: Prompt,
+    items: list[BatchItem],
+    json_schema: dict[str, Any] | None = None,
+) -> tuple[list[tuple[str, LLMRequest]], float]:
+    """The requests and the worst-case cost at batch prices (what the ledger will reserve)."""
+    requests, total = [], 0.0
+    for i, item in enumerate(items):
+        text = prompt.render(**item.values)
+        total += price.cost(
+            estimate_input_tokens(prompt.system, text), config.worst_case_output_tokens, batch=True
+        )
+        requests.append(
+            (
+                str(i),
+                LLMRequest(
+                    model=config.model,
+                    system=prompt.system,
+                    prompt=text,
+                    json_schema=json_schema or {},
+                    max_output_tokens=config.max_output_tokens,
+                    thinking_budget=config.thinking_budget,
+                ),
+            )
+        )
+    return requests, total
+
+
+def submit_batch(
+    client: LLMClient,
+    backend: BatchBackend,
+    *,
+    task: str,
+    config: TaskConfig,
+    prompt: Prompt,
+    items: list[BatchItem],
+    schema: type[BaseModel],
+) -> int:
+    """Reserve and submit one batch; returns the local batch id. Raises PriceCheckRequired or
+    BudgetExceeded before anything is sent."""
+    if not items:
+        raise ValueError("an empty batch")
+    client.price_guard(client.con, config.model)
+    price = client.prices[config.model]
+    requests, estimate = estimate_batch(price, config, prompt, items, gemini_schema(schema))
+    reservation = client.ledger.reserve(
+        config.queue, config.model, estimate, prompt_version=prompt.version, calls=len(items)
+    )
+    now = utcnow()
+    batch_id = int(
+        client.con.execute(
+            "INSERT INTO llm_batches (task, queue, model, prompt_version, ledger_id, state, "
+            "requests, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'submitting', ?, ?, ?)",
+            (task, config.queue, config.model, prompt.version, reservation, len(items), now, now),
+        ).lastrowid
+        or 0
+    )
+    client.con.execute("UPDATE ledger SET ref = ? WHERE id = ?", (f"batch:{batch_id}", reservation))
+    client.con.executemany(
+        "INSERT INTO llm_batch_items (batch_id, key, subject, suspicious) VALUES (?, ?, ?, ?)",
+        [
+            (batch_id, key, item.subject, json.dumps(list(item.suspicious)))
+            for (key, _), item in zip(requests, items, strict=True)
+        ],
+    )
+    try:
+        job = backend.submit(config.model, requests, f"kb-{task}-{batch_id}")
+    except Exception as exc:
+        client.ledger.release(reservation)
+        _set_state(client, batch_id, "failed", f"submit failed: {type(exc).__name__}: {exc}")
+        raise
+    client.con.execute(
+        "UPDATE llm_batches SET job_name = ?, state = 'submitted', updated_at = ? WHERE id = ?",
+        (job, utcnow(), batch_id),
+    )
+    return batch_id
+
+
+def _set_state(client: LLMClient, batch_id: int, state: str, error: str | None = None) -> None:
+    client.con.execute(
+        "UPDATE llm_batches SET state = ?, error = ?, updated_at = ? WHERE id = ?",
+        (state, error, utcnow(), batch_id),
+    )
+
+
+def collect_batch[O: BaseModel](
+    client: LLMClient, backend: BatchBackend, batch_id: int, schema: type[O]
+) -> list[BatchOutcome[O]] | None:
+    """None while the job runs. When it is done: every item's outcome, recorded and settled."""
+    row = client.con.execute(
+        "SELECT job_name, task, queue, model, prompt_version, ledger_id, state "
+        "FROM llm_batches WHERE id = ?",
+        (batch_id,),
+    ).fetchone()
+    if row is None or row[6] != "submitted":
+        raise ValueError(f"batch {batch_id} is not waiting for results")
+    job, task, queue, model, prompt_version, reservation, _ = row
+    status = backend.status(job)
+    if not status.done:
+        client.con.execute(
+            "UPDATE llm_batches SET updated_at = ? WHERE id = ?", (utcnow(), batch_id)
+        )
+        return None
+    items = {
+        key: (subject, tuple(json.loads(sus)))
+        for key, subject, sus in client.con.execute(
+            "SELECT key, subject, suspicious FROM llm_batch_items WHERE batch_id = ?", (batch_id,)
+        )
+    }
+    results = backend.results(job) if status.state in HAS_RESULTS else []
+    config = TaskConfig.model_construct(queue=queue, model=model, batch=True, max_output_tokens=1)
+    used = Usage(0, 0, 0)
+    invalid = 0
+    outcomes: dict[str, BatchOutcome[O]] = {}
+    for r in results:
+        if r.key not in items or r.key in outcomes:
+            continue  # not ours, or a duplicate
+        subject, suspicious = items[r.key]
+        if r.response is None:
+            outcomes[r.key] = BatchOutcome(
+                subject, None, r.error or "no response", None, suspicious
+            )
+            continue
+        u = r.response.usage
+        used = Usage(
+            used.input_tokens + u.input_tokens,
+            used.output_tokens + u.output_tokens,
+            used.thought_tokens + u.thought_tokens,
+        )
+        output, error, output_id = client.record(
+            task=task,
+            config=config,
+            subject=subject,
+            prompt_version=prompt_version,
+            ledger_id=reservation,
+            text=r.response.text,
+            schema=schema,
+        )
+        invalid += output is None
+        outcomes[r.key] = BatchOutcome(subject, output, error, output_id, suspicious)
+    for key, (subject, suspicious) in items.items():
+        if key not in outcomes:
+            reason = status.error or f"no result ({status.state})"
+            outcomes[key] = BatchOutcome(subject, None, reason, None, suspicious)
+    cost = client.prices[model].cost(used.input_tokens, used.billed_output_tokens, batch=True)
+    client.ledger.settle(
+        reservation,
+        input_tokens=used.input_tokens,
+        output_tokens=used.output_tokens,
+        thought_tokens=used.thought_tokens,
+        cost_usd=cost,
+        invalid_outputs=invalid,
+    )
+    failed = status.state not in HAS_RESULTS
+    _set_state(client, batch_id, "failed" if failed else "collected", status.error)
+    return [outcomes[k] for k in sorted(outcomes, key=int)]

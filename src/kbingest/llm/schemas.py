@@ -21,12 +21,13 @@ class TriageOutput(BaseModel):
     reason: Annotated[str, Field(min_length=3, max_length=300)]
     category: Annotated[str, Field(pattern=CATEGORY_PATTERN)] | None = None
     abstract: Annotated[str, Field(min_length=10, max_length=300)] | None = None
+    what_it_is: Annotated[str, Field(min_length=20, max_length=800)] | None = None  # stub body
     tags: Annotated[list[Annotated[str, Field(pattern=SLUG_PATTERN)]], Field(max_length=6)] = []
     proposed_new_category: Annotated[str, Field(max_length=120)] | None = None
     confidence: Annotated[float, Field(ge=0, le=1)]
 
     @model_validator(mode="after")
     def _in_scope_needs_placement(self) -> TriageOutput:
-        if self.in_scope and (self.category is None or self.abstract is None):
-            raise ValueError("an in-scope candidate needs a category and an abstract")
+        if self.in_scope and None in (self.category, self.abstract, self.what_it_is):
+            raise ValueError("an in-scope candidate needs a category, an abstract and what_it_is")
         return self

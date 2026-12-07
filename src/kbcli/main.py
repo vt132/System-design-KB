@@ -1,12 +1,14 @@
 """Entry point for the `kb` command.
 
-Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, score, report, prices).
+Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, score, report, prices,
+llm-check, triage, collect, drafts).
 """
 
 import dataclasses
+import os
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -304,8 +306,6 @@ def ingest_prices(state: StateOption = DEFAULT_STATE) -> None:
 def ingest_llm_check(state: StateOption = DEFAULT_STATE) -> None:
     """Verify the LLM setup: settings present, live prices, then two tiny paid calls (< $0.001)
     through the ledger. Prints names and numbers only, never key values."""
-    import os
-
     from kbingest.fetch.client import Fetcher
     from kbingest.llm.check import run_llm_check
     from kbingest.llm.client import GeminiBackend, LLMClient
@@ -346,3 +346,156 @@ def ingest_llm_check(state: StateOption = DEFAULT_STATE) -> None:
     con.close()
     if any(r.problems for r in reports):
         raise typer.Exit(code=1)
+
+
+def _llm(state: Path, need_key: bool) -> tuple[Any, Any, Any, Any]:
+    """(connection, models, ledger, client) for LLM commands; exits 2 on a settings problem."""
+    from kbingest.llm.client import GeminiBackend, LLMClient
+    from kbingest.llm.config import load_models
+    from kbingest.llm.ledger import Ledger, LedgerError
+    from kbingest.state import connect
+
+    key = os.environ.get("GEMINI_API_KEY", "")
+    if need_key and not key:
+        typer.echo("GEMINI_API_KEY is missing (put it in .env)", err=True)
+        raise typer.Exit(code=2)
+    con = connect(state)
+    try:
+        ledger = Ledger.from_env(con)
+    except LedgerError as exc:
+        typer.echo(f"budget settings: {exc}", err=True)
+        raise typer.Exit(code=2) from None
+    models = load_models()
+    prices = {m: models.price(m) for m in models.models}
+    client = LLMClient(GeminiBackend(key), ledger, con, prices) if key else None
+    return con, models, ledger, client
+
+
+@ingest_app.command("triage")
+def ingest_triage(
+    limit: Annotated[int, typer.Option(help="How many top candidates to send.")] = 50,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Gather and estimate the cost; send nothing.")
+    ] = False,
+    state: StateOption = DEFAULT_STATE,
+    kb: KbOption = Path("kb"),
+) -> None:
+    """Send the top candidates to LLM triage as one Batch API job (docs/04 §4.4, M6-3).
+    Collect the results later with `kb ingest collect`."""
+    from kbcore.vocab import load_vocab
+    from kbingest.fetch.client import Fetcher
+    from kbingest.harvest import HOST_INTERVALS
+    from kbingest.llm.batch import GeminiBatchBackend, estimate_batch, submit_batch
+    from kbingest.llm.client import estimate_input_tokens
+    from kbingest.llm.ledger import BudgetExceeded
+    from kbingest.llm.pricing import PriceCheckRequired
+    from kbingest.llm.prompts import load_prompt
+    from kbingest.llm.schemas import TriageOutput
+    from kbingest.llm.workers.triage import build_items, prompt_context, select_candidates
+
+    con, models, ledger, client = _llm(state, need_key=not dry_run)
+    config, prompt = models.tasks["triage"], load_prompt("triage")
+    candidates = select_candidates(con, limit, prompt.version)
+    if not candidates:
+        typer.echo("no candidates left to triage with this prompt version")
+        return
+    ctx = prompt_context(kb, load_vocab(kb))
+    with Fetcher(con, host_intervals=HOST_INTERVALS) as fetcher:
+        items = build_items(fetcher, con, ctx, candidates)
+    price = models.price(config.model)
+    _, worst = estimate_batch(price, config, prompt, items)
+    typical = sum(
+        price.cost(estimate_input_tokens(prompt.system, prompt.render(**i.values)), 250, batch=True)
+        for i in items
+    )
+    flagged = sum(1 for i in items if i.suspicious)
+    headroom = ledger.limit(config.queue) - ledger.spent(config.queue)
+    typer.echo(
+        f"{len(items)} candidates ({flagged} with flagged source text), prompt {prompt.version}, "
+        f"model {config.model} (batch)\n"
+        f"expected cost ~${typical:.4f}; ledger reserves up to ${worst:.4f}; "
+        f"{config.queue} queue headroom ${headroom:.4f} this month"
+    )
+    if dry_run:
+        return
+    try:
+        batch_id = submit_batch(
+            client,
+            GeminiBatchBackend(os.environ["GEMINI_API_KEY"]),
+            task="triage",
+            config=config,
+            prompt=prompt,
+            items=items,
+            schema=TriageOutput,
+        )
+    except (BudgetExceeded, PriceCheckRequired) as exc:
+        typer.echo(f"not sent: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo(f"submitted batch {batch_id}; run `kb ingest collect` later (results within 24 h)")
+
+
+@ingest_app.command("collect")
+def ingest_collect(state: StateOption = DEFAULT_STATE, kb: KbOption = Path("kb")) -> None:
+    """Collect finished triage batches: record and settle them, then build stub drafts."""
+    from collections import Counter
+
+    from kbingest.llm.batch import GeminiBatchBackend, collect_batch
+    from kbingest.llm.schemas import TriageOutput
+    from kbingest.llm.workers.triage import drafts_from_outcomes
+
+    con, _, ledger, client = _llm(state, need_key=True)
+    backend = GeminiBatchBackend(os.environ["GEMINI_API_KEY"])
+    pending = [r[0] for r in con.execute(
+        "SELECT id FROM llm_batches WHERE task = 'triage' AND state = 'submitted' ORDER BY id"
+    )]  # fmt: skip
+    if not pending:
+        typer.echo("no triage batches waiting")
+    for batch_id in pending:
+        outcomes = collect_batch(client, backend, batch_id, TriageOutput)
+        if outcomes is None:
+            typer.echo(f"batch {batch_id}: still running")
+            continue
+        valid = [o for o in outcomes if o.output]
+        in_scope = [o for o in valid if o.output and o.output.in_scope]
+        drafts = drafts_from_outcomes(con, outcomes, kb)
+        by_status = Counter(d.status for d in drafts)
+        typer.echo(
+            f"batch {batch_id}: {len(outcomes)} answers, {len(valid)} valid, "
+            f"{len(in_scope)} in scope -> drafts {dict(by_status)}"
+        )
+    typer.echo(f"spent this month: ${ledger.spent():.6f}")
+
+
+@ingest_app.command("drafts")
+def ingest_drafts(
+    state: StateOption = DEFAULT_STATE,
+    out: Annotated[
+        Path | None, typer.Option("--out", help="Write the `draft` entries under this folder.")
+    ] = None,
+    show: Annotated[int, typer.Option(help="List this many drafts per status.")] = 10,
+) -> None:
+    """Stub drafts from triage, by status, with reasons; optionally export them as files."""
+    import json as _json
+
+    from kbingest.state import connect
+
+    con = connect(state)
+    rows = con.execute(
+        "SELECT status, rel_path, reasons, text FROM drafts ORDER BY status, rel_path"
+    ).fetchall()
+    for status in ("draft", "quarantined", "rejected"):
+        group = [r for r in rows if r[0] == status]
+        typer.echo(f"{status}: {len(group)}")
+        for _, rel, reasons, _ in group[:show]:
+            why = "; ".join(_json.loads(reasons))
+            typer.echo(f"  {rel}" + (f"  ({why})" if why else ""))
+    if out is not None:
+        written = 0
+        for status, rel, _, text in rows:
+            if status == "draft":
+                target = out / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8", newline="\n")
+                written += 1
+        typer.echo(f"wrote {written} draft files under {out}")
+    con.close()

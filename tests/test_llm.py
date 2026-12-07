@@ -35,6 +35,7 @@ NOW = dt.datetime(2026, 12, 7, 12, tzinfo=dt.UTC)
 TRIAGE = TaskConfig(queue="triage", model="m", batch=False, max_output_tokens=600)
 OK = json.dumps({"in_scope": True, "reason": "a broker", "category": "messaging/broker",
                  "abstract": "A message broker used for queues.", "tags": ["pub-sub"],
+                 "what_it_is": "A broker that stores messages in queues until consumers ack them.",
                  "confidence": 0.9})  # fmt: skip
 
 

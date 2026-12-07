@@ -186,11 +186,12 @@ Exit: one budgeted triage batch produces stubs as a PR that passes every gate.
   - `pricing.py`: live price guard, 1-hour freshness;
   - `client.py`: a Gemini backend, a fake backend, and `LLMClient.call` (price guard → reserve → call → validate → settle → record).
 - **M6-2:** `prompts/triage.md` (version recorded as `id@version+sha8`) and `schemas.py` (`TriageOutput`).
-- **Still needed before the first paid call:**
-  - D32 approved;
-  - a paid Gemini API key (`GEMINI_API_KEY`);
-  - `KB_LLM_MONTHLY_BUDGET_USD` set;
-  - a triage queue share big enough for bootstrap.
+- **Live check:** D32 approved; `kb ingest llm-check` verified the key, ledger and thinking settings ($0.000239).
+- **M6-3 built and tested offline** (the exit check):
+  - `kb ingest triage [--limit N] [--dry-run]`, `kb ingest collect`, `kb ingest drafts`;
+  - batch submit and collect with ledger reservation (`llm/batch.py`);
+  - triage worker (`llm/workers/triage.py`): README excerpts, deterministic facets and links, serve-safe and collision checks, then `kb validate` on a copy of the KB, giving `draft` / `quarantined` / `rejected`;
+  - dry run on 200 real candidates: ~$0.18 expected, $0.30 reserved, 12 flagged by L1 (8 of them on a bare "you must").
 
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
