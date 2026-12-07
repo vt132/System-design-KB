@@ -311,3 +311,16 @@ def test_gemini_backend_request(monkeypatch: pytest.MonkeyPatch) -> None:
         "S",
     )
     assert resp.usage == Usage(10, 5, 2)
+
+
+def test_llm_check_flags_thinking_beyond_the_worst_case(con: sqlite3.Connection) -> None:
+    from kbingest.llm.check import run_llm_check
+
+    answers: list[str | Exception] = ['{"ok": true, "word": "queue"}', ValueError("bad budget")]
+    backend = FakeBackend(answers, usage=lambda req, text: Usage(50, 10, thought_tokens=70))
+    client = LLMClient(backend, ledger(con, 1.0), con, {"m": LITE}, price_guard=lambda c, m: None)
+    a, b = run_llm_check(client, "m")
+    # A: 10 output + 70 thinking > 64 + 0 -> the model ignored thinking_budget=0
+    assert a.valid and not a.within_worst_case and "EXCEEDS" in a.line()
+    assert b.error == "ValueError: bad budget" and "FAILED" in b.line()
+    assert [r.thinking_budget for r in (a, b)] == [0, 128]

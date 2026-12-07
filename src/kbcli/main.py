@@ -298,3 +298,51 @@ def ingest_prices(state: StateOption = DEFAULT_STATE) -> None:
         typer.echo(f"{r.model}: {'ok' if r.ok else 'BLOCKED'} live={live} {r.error or ''}".rstrip())
     if not all(r.ok for r in results):
         raise typer.Exit(code=1)
+
+
+@ingest_app.command("llm-check")
+def ingest_llm_check(state: StateOption = DEFAULT_STATE) -> None:
+    """Verify the LLM setup: settings present, live prices, then two tiny paid calls (< $0.001)
+    through the ledger. Prints names and numbers only, never key values."""
+    import os
+
+    from kbingest.fetch.client import Fetcher
+    from kbingest.llm.check import run_llm_check
+    from kbingest.llm.client import GeminiBackend, LLMClient
+    from kbingest.llm.config import load_models
+    from kbingest.llm.ledger import Ledger, LedgerError
+    from kbingest.llm.pricing import check_prices
+    from kbingest.state import connect
+
+    for name in ("GEMINI_API_KEY", "KB_LLM_MONTHLY_BUDGET_USD", "KB_LLM_SPLIT",
+                 "KB_INGEST_CONTACT", "GITHUB_TOKEN"):  # fmt: skip
+        typer.echo(f"{name}: {'set' if os.environ.get(name) else 'missing'}")
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        typer.echo("GEMINI_API_KEY is missing (put it in .env)", err=True)
+        raise typer.Exit(code=2)
+    con = connect(state)
+    try:
+        ledger = Ledger.from_env(con)
+    except LedgerError as exc:
+        typer.echo(f"budget settings: {exc}", err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(
+        f"budget ${ledger.budget:g}/month; split {ledger.split}; spent ${ledger.spent():.6f}"
+    )
+    models = load_models()
+    model = models.tasks["triage"].model
+    with Fetcher(con) as fetcher:
+        prices = check_prices(con, fetcher, models)
+    for p in prices:
+        typer.echo(f"price check {p.model}: {'ok' if p.ok else 'BLOCKED: ' + str(p.error)}")
+    if not all(p.ok for p in prices):
+        raise typer.Exit(code=1)
+    client = LLMClient(GeminiBackend(key), ledger, con, {m: models.price(m) for m in models.models})
+    reports = run_llm_check(client, model)
+    for r in reports:
+        typer.echo(r.line())
+    typer.echo(f"spent this month: ${ledger.spent():.6f}")
+    con.close()
+    if any(r.error or not r.within_worst_case for r in reports):
+        raise typer.Exit(code=1)
