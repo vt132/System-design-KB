@@ -192,6 +192,9 @@ Exit: one budgeted triage batch produces stubs as a PR that passes every gate.
   - batch submit and collect with ledger reservation (`llm/batch.py`);
   - triage worker (`llm/workers/triage.py`): README excerpts, deterministic facets and links, serve-safe and collision checks, then `kb validate` on a copy of the KB, giving `draft` / `quarantined` / `rejected`;
   - dry run on 200 real candidates: ~$0.18 expected, $0.30 reserved, 12 flagged by L1 (8 of them on a bare "you must").
+- **L1 tuning (D25):** only the excerpt sent to the LLM is checked, and the bare "you must" was dropped (12 flags → 0).
+- **First real batch:** 200 candidates, submitted by the maintainer on 2026-12-07.
+- **M6-4 built and tested** (`kbingest/checks/`): L3 grounding and L4 identity checks on every draft; the exit check is `tests/test_checks.py` (bad outputs are quarantined). See docs/08 for the rules.
 
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|

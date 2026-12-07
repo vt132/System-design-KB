@@ -59,6 +59,20 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
   - an entry's diff above a size threshold;
   - sudden source-count spikes (> N new sources within a short window: T5).
 
+**For new stubs (M6-4, `kbingest/checks/`):** every finding below sends the draft to quarantine; nothing is rewritten.
+- **L3:**
+  - licence and maintenance come from structured sources, never from the LLM;
+  - if the sources disagree on the licence, the draft is quarantined;
+  - any number, version, licence name or "open source" claim in the generated text must appear in what the model was given (the README excerpt and the candidate data);
+  - links may not use the domain denylist (`kbingest/checks/denylist.yaml`).
+- **L4:**
+  - **name lookalikes:** the same name with a different repo; one edit away for names of 4 or more characters; ratio ≥ 88 for names of 8 or more;
+  - **repo lookalikes:** the same repo name under another owner, but only when that repo name *is* the project's name;
+  - **copied README:** ratio ≥ 90 against a README of a KB entry or a more important candidate;
+  - **evidence:** fewer than 2 sources, or younger than 12 months unless CNCF or Wikidata lists it.
+- **Rules for changes** (licence or maintenance flips, link-domain changes, diff size, source spikes) apply to updates (M7) and to the risk classes (M6-5).
+- **Effect on the first 200 real candidates:** 22 quarantined by L3/L4 before any text checks. 15 of them were single-source, 4 had licence disagreements, and 2 were near-identical names of different real projects (accepted false alarms).
+
 ### L5: Serve-safe linter (protects consumer agents, T2)
 Runs at validation time on every entry, whether written by the LLM or by a person:
 - The body is plain Markdown. **No raw HTML, no scripts, no hidden characters.**

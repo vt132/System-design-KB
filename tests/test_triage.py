@@ -64,25 +64,34 @@ def seed(con: sqlite3.Connection) -> None:
     run = con.execute(
         "INSERT INTO harvest_runs (source, started_at, status) VALUES ('github', 'x', 'ok')"
     ).lastrowid
-    rows = [  # key, name, importance, in_kb, license, pushed_at
-        ("memq", "MemQ", 9.0, None, "MIT;AGPL-3.0", "2026-11-20T00:00:00Z"),
-        ("evil", "Evil DB", 8.0, None, "MIT", None),
-        ("cachey", "Cachey", 7.0, None, None, None),
-        ("leftpad", "Leftpad", 6.0, None, None, None),
-        ("storey", "Storey", 5.0, "storey", None, None),
+    rows = [  # key, name, importance, in_kb, sources, license, pushed_at
+        ("memq", "MemQ", 9.0, None, ["cncf", "github"], "MIT;AGPL-3.0", "2026-11-20T00:00:00Z"),
+        ("evil", "Evil DB", 8.0, None, ["github"], "MIT", None),
+        ("cachey", "Cachey", 7.0, None, ["github"], None, None),
+        ("leftpad", "Leftpad", 6.0, None, ["github"], None, None),
+        ("storey", "Storey", 5.0, "storey", ["github"], None, None),
     ]
-    for slug, name, importance, in_kb, lic, pushed in rows:
+    for slug, name, importance, in_kb, sources, lic, pushed in rows:
         repo = f"https://github.com/o/{slug}"
         con.execute(
-            "INSERT INTO candidates VALUES (?, ?, ?, ?, NULL, '[\"github\"]', 1, '[]', NULL, "
-            "NULL, ?, ?, 'x')",
-            (f"gh:o/{slug}", name, repo, f"https://{slug}.example", importance, in_kb),
+            "INSERT INTO candidates VALUES (?, ?, ?, ?, NULL, ?, ?, '[]', NULL, NULL, ?, ?, 'x')",
+            (
+                f"gh:o/{slug}",
+                name,
+                repo,
+                f"https://{slug}.example",
+                json.dumps(sources),
+                len(sources),
+                importance,
+                in_kb,
+            ),
         )
-        con.execute(
-            "INSERT INTO mentions (source, source_key, name, repo_url, license, pushed_at, run_id,"
-            " seen_at) VALUES ('github', ?, ?, ?, ?, ?, ?, 'x')",
-            (slug, name, repo, lic, pushed, run),
-        )
+        for source in sources:
+            con.execute(
+                "INSERT INTO mentions (source, source_key, name, repo_url, license, pushed_at,"
+                " created_at, run_id, seen_at) VALUES (?, ?, ?, ?, ?, ?, '2020-01-01', ?, 'x')",
+                (source, slug, name, repo, lic, pushed, run),
+            )
 
 
 def readme_server(req: httpx.Request) -> httpx.Response:

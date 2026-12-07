@@ -32,9 +32,17 @@ from kbcore.query import normalise_term
 from kbcore.validate import validate_kb
 from kbcore.validate.serve_safe import HIDDEN, HTML, INSTRUCTIONS, MARKETING, URL
 from kbcore.vocab import Vocab, load_vocab
+from kbingest.checks.grounding import (
+    Denylist,
+    denylisted_links,
+    licence_disagreement,
+    load_denylist,
+    unsupported_claims,
+)
+from kbingest.checks.identity import Reference, evidence, lookalikes, repo_path
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import flag_injection, sanitize_markdown
-from kbingest.harvest.base import fetch_readme, github_repo
+from kbingest.harvest.base import fetch_readme, github_repo, readme_urls
 from kbingest.llm.batch import BatchItem, BatchOutcome
 from kbingest.llm.schemas import TriageOutput
 from kbingest.state import utcnow
@@ -65,6 +73,8 @@ class Facts:
     stars: int | None = None
     last_activity: dt.datetime | None = None
     archived: bool = False
+    license_by_source: dict[str, set[str]] = field(default_factory=dict)
+    created: dt.datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -126,7 +136,8 @@ def _date(value: str | None) -> dt.datetime | None:
 
 def facts_for(con: sqlite3.Connection, c: Candidate) -> Facts:
     rows = con.execute(
-        "SELECT license, stars, pushed_at, last_release, archived FROM mentions "
+        "SELECT license, stars, pushed_at, last_release, archived, source, created_at "
+        "FROM mentions "
         "WHERE (repo_url IS NOT NULL AND repo_url = ?) OR (wikidata_qid IS NOT NULL AND "
         "wikidata_qid = ?) OR (homepage IS NOT NULL AND homepage = ?)",
         (c.repo_url, c.wikidata_qid, c.homepage),
@@ -134,11 +145,18 @@ def facts_for(con: sqlite3.Connection, c: Candidate) -> Facts:
     licenses = sorted({x for r in rows if r[0] for x in str(r[0]).split(";") if x})
     stars = [int(r[1]) for r in rows if r[1] is not None]
     dates = [d for r in rows for d in (_date(r[2]), _date(r[3])) if d]
+    by_source: dict[str, set[str]] = {}
+    for r in rows:
+        if r[0]:
+            by_source.setdefault(str(r[5]), set()).update(x for x in str(r[0]).split(";") if x)
+    created = [d for r in rows if (d := _date(r[6]))]
     return Facts(
         licenses=licenses,
         stars=max(stars) if stars else None,
         last_activity=max(dates) if dates else None,
         archived=any(r[4] for r in rows),
+        license_by_source=by_source,
+        created=min(created) if created else None,
     )
 
 
@@ -179,8 +197,37 @@ def readme_excerpt(fetcher: Fetcher, c: Candidate) -> tuple[str, tuple[str, ...]
         return f"(README not available: HTTP {exc.status})", ()
     if text is None:
         return "(no README found)", ()
-    excerpt = sanitize_markdown(text, github_repo(c.repo_url)).text[:README_CHARS]
+    excerpt = excerpt_of(text, c.repo_url)
     return excerpt, flag_injection(excerpt)
+
+
+def excerpt_of(readme: str, repo_url: str | None) -> str:
+    """Exactly what the LLM is given of a README: sanitized, then cut to README_CHARS."""
+    return sanitize_markdown(readme, github_repo(repo_url)).text[:README_CHARS]
+
+
+def cached_excerpt(con: sqlite3.Connection, repo_url: str | None) -> str | None:
+    """The README excerpt rebuilt offline from the fetch cache (None if never fetched)."""
+    for url in readme_urls(repo_url):
+        row = con.execute(
+            "SELECT body FROM fetch_cache WHERE url = ? AND status = 200", (url,)
+        ).fetchone()
+        if row:
+            return excerpt_of(bytes(row[0]).decode("utf-8", errors="replace"), repo_url)
+    return None
+
+
+def candidate_data(c: Candidate, f: Facts) -> dict[str, Any]:
+    """The candidate facts given to the LLM (and used as grounding source text)."""
+    return {
+        "name": c.name,
+        "repository": c.repo_url,
+        "homepage": c.homepage,
+        "licenses": f.licenses,
+        "stars": f.stars,
+        "listed_by": c.sources,
+        "source_categories": c.categories[:8],
+    }
 
 
 def build_items(
@@ -190,15 +237,7 @@ def build_items(
     for c in candidates:
         f = facts_for(con, c)
         readme, suspicious = readme_excerpt(fetcher, c)
-        data = {
-            "name": c.name,
-            "repository": c.repo_url,
-            "homepage": c.homepage,
-            "licenses": f.licenses,
-            "stars": f.stars,
-            "listed_by": c.sources,
-            "source_categories": c.categories[:8],
-        }
+        data = candidate_data(c, f)
         values = {
             "scope": ctx.scope,
             "categories": ctx.categories,
@@ -310,7 +349,7 @@ def make_draft(
     if state and "maintenance" in allowed and state in allowed["maintenance"].values:
         facets["maintenance"] = state
 
-    links = {k: v for k, v in (("homepage", c.homepage), ("repo", github_repo(c.repo_url))) if v}
+    links = draft_links(c)
     front: dict[str, Any] = {
         "id": entry_id,
         "kind": "component",
@@ -333,6 +372,91 @@ def make_draft(
         + "\n"
     )
     return Draft(c.key, entry_id, out.category, text, status, reasons, llm_output_id)
+
+
+def draft_links(c: Candidate) -> dict[str, str]:
+    return {k: v for k, v in (("homepage", c.homepage), ("repo", github_repo(c.repo_url))) if v}
+
+
+# ------------------------------------------------------------------ L3 / L4 checks (M6-4)
+
+TOP_REFERENCES = 500  # candidates a newcomer must not imitate: the most important ones
+
+
+@dataclass(frozen=True)
+class References:
+    kb: list[Reference]
+    candidates: list[tuple[float, str, Reference]]  # importance, candidate key, reference
+
+    def for_candidate(self, c: Candidate) -> list[Reference]:
+        """KB entries plus candidates more important than `c` (never `c` itself)."""
+        above = [r for imp, key, r in self.candidates if imp > c.importance and key != c.key]
+        return self.kb + above
+
+
+def identity_references(con: sqlite3.Connection, kb_root: Path) -> References:
+    from kbcore.models import Component
+
+    kb = []
+    for d in load_kb(kb_root).documents:
+        e = d.entry
+        if isinstance(e, Component):
+            repo = e.links.get("repo")
+            kb.append(
+                Reference(
+                    f"KB entry {e.id}",
+                    tuple(normalise_term(t) for t in (e.id, *e.aliases)),
+                    repo_path(repo),
+                    cached_excerpt(con, repo),
+                )
+            )
+    rows = con.execute(
+        "SELECT key, name, repo_url, importance FROM candidates ORDER BY importance DESC LIMIT ?",
+        (TOP_REFERENCES,),
+    ).fetchall()
+    cands = [
+        (
+            float(imp),
+            key,
+            Reference(
+                f"candidate {name} ({key})",
+                (normalise_term(name),),
+                repo_path(repo),
+                cached_excerpt(con, repo),
+            ),
+        )
+        for key, name, repo, imp in rows
+    ]
+    return References(kb, cands)
+
+
+def apply_checks(
+    draft: Draft,
+    c: Candidate,
+    f: Facts,
+    out: TriageOutput,
+    *,
+    readme: str | None,
+    references: References,
+    denylist: Denylist,
+    now: dt.datetime,
+) -> Draft:
+    """L3 grounding and L4 identity checks; any finding quarantines the draft."""
+    if draft.status == "rejected":
+        return draft
+    sources = [readme or "", json.dumps(candidate_data(c, f), ensure_ascii=False)]
+    generated = "\n".join([out.abstract or "", out.what_it_is or ""])
+    found = [f"L3: {r}" for r in unsupported_claims(generated, sources)]
+    if (disagreement := licence_disagreement(f.license_by_source)) is not None:
+        found.append(f"L3: {disagreement}")
+    found += [f"L3: {r}" for r in denylisted_links(draft_links(c), denylist)]
+    found += [
+        f"L4: {r}" for r in lookalikes(c.name, c.repo_url, readme, references.for_candidate(c))
+    ]
+    found += [f"L4: {r}" for r in evidence(c.sources, f.created, now)]
+    if not found:
+        return draft
+    return replace(draft, status="quarantined", reasons=draft.reasons + found)
 
 
 def validate_drafts(drafts: list[Draft], kb_root: Path) -> list[Draft]:
@@ -394,14 +518,17 @@ def drafts_from_outcomes(
     now = now or dt.datetime.now(dt.UTC)
     vocab = load_vocab(kb_root)
     known, concepts = known_names(kb_root)
+    references = identity_references(con, kb_root)
+    denylist = load_denylist()
     drafts = []
     for o in outcomes:
         c = load_candidate(con, o.subject)
         if o.output is None or c is None:
             continue
+        facts = facts_for(con, c)
         draft = make_draft(
             c,
-            facts_for(con, c),
+            facts,
             o.output,
             suspicious=o.suspicious,
             vocab=vocab,
@@ -411,7 +538,18 @@ def drafts_from_outcomes(
             llm_output_id=o.output_id,
         )
         if draft:
-            drafts.append(draft)
+            drafts.append(
+                apply_checks(
+                    draft,
+                    c,
+                    facts,
+                    o.output,
+                    readme=cached_excerpt(con, c.repo_url),
+                    references=references,
+                    denylist=denylist,
+                    now=now,
+                )
+            )
     drafts = validate_drafts(drafts, kb_root)
     store_drafts(con, drafts)
     return drafts
