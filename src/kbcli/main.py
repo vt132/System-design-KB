@@ -344,5 +344,5 @@ def ingest_llm_check(state: StateOption = DEFAULT_STATE) -> None:
         typer.echo(r.line())
     typer.echo(f"spent this month: ${ledger.spent():.6f}")
     con.close()
-    if any(r.error or not r.within_worst_case for r in reports):
+    if any(r.problems for r in reports):
         raise typer.Exit(code=1)

@@ -3,8 +3,10 @@
 The ledger reserves `max_output_tokens + thinking_budget` as the worst-case output, which is only
 safe if the model stays within its thinking budget. Run by the maintainer (agents can't load .env):
 - call A uses the configured triage settings: accepted? within the worst case?
-- call B asks for a little reasoning with thinking_budget=128 and max_output_tokens=64, to see
-  whether the model's thinking stays within the budget when it does think.
+- call B asks for a little reasoning (thinking_budget=128, max_output_tokens=384): does thinking
+  stay within the budget, and is the answer complete?
+Found 2026-12-07: thinking counts toward max_output_tokens (57 + 3 tokens cut a JSON answer off at a
+64-token limit), hence the room-for-the-answer rule in config.py.
 Known (2026-12-07): gemini-3.5-flash-lite rejects thinking_budget=0 with 400 INVALID_ARGUMENT.
 Both calls go through LLMClient, so the price guard and the ledger apply and the spend is recorded.
 """
@@ -49,20 +51,38 @@ class CallReport:
         billed = self.output_tokens + self.thought_tokens
         return billed <= self.max_output_tokens + self.thinking_budget
 
+    @property
+    def thinking_within_budget(self) -> bool:
+        return self.thought_tokens <= self.thinking_budget
+
+    @property
+    def problems(self) -> list[str]:
+        if self.error:
+            return [f"FAILED ({self.error})"]
+        found = []
+        if not self.within_worst_case:
+            found.append("EXCEEDS the ledger's worst case")
+        if not self.thinking_within_budget:
+            found.append("thinking over budget")
+        if not self.valid:
+            found.append("invalid or cut-off JSON")
+        return found
+
     def line(self) -> str:
         if self.error:
             return f"{self.name}: FAILED ({self.error})"
-        verdict = "ok" if self.within_worst_case else "EXCEEDS the ledger's worst case"
+        verdict = "; ".join(self.problems) or "ok"
         return (
             f"{self.name}: output {self.output_tokens}, thinking {self.thought_tokens} tokens "
-            f"(limit {self.max_output_tokens} + budget {self.thinking_budget}) -> {verdict}; "
-            f"valid JSON: {self.valid}; cost ${self.cost_usd:.6f}"
+            f"(limit {self.max_output_tokens}, thinking budget {self.thinking_budget}) "
+            f"-> {verdict}; "
+            f"cost ${self.cost_usd:.6f}"
         )
 
 
 def run_llm_check(client: LLMClient, triage: TaskConfig) -> list[CallReport]:
     probe = TaskConfig(
-        queue=triage.queue, model=triage.model, batch=False, max_output_tokens=64,
+        queue=triage.queue, model=triage.model, batch=False, max_output_tokens=384,
         thinking_budget=128,
     )  # fmt: skip
     calls = (

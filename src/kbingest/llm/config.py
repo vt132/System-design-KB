@@ -28,12 +28,28 @@ class ModelPrice(_Model):
         return Price(self.input, self.output, self.batch_input, self.batch_output)
 
 
+MIN_ANSWER_TOKENS = 256  # room left for the JSON answer after the thinking budget
+
+
 class TaskConfig(_Model):
+    """Thinking appears to count toward `max_output_tokens` (llm-check 2026-12-07: 57 thinking +
+    3 answer tokens hit a 64-token limit and cut the JSON off), so the limit must leave room for
+    the answer. The ledger still reserves max_output_tokens + thinking_budget, which is safe."""
+
     queue: str
     model: str
     batch: bool
     max_output_tokens: Annotated[int, Field(gt=0, le=65536)]
     thinking_budget: Annotated[int, Field(ge=0)] = 0
+
+    @model_validator(mode="after")
+    def _room_for_the_answer(self) -> TaskConfig:
+        if self.max_output_tokens < self.thinking_budget + MIN_ANSWER_TOKENS:
+            raise ValueError(
+                f"max_output_tokens {self.max_output_tokens} leaves less than {MIN_ANSWER_TOKENS} "
+                f"tokens for the answer after thinking_budget {self.thinking_budget}"
+            )
+        return self
 
     @property
     def worst_case_output_tokens(self) -> int:

@@ -11,6 +11,7 @@ models:
 
 # Worst-case output = max_output_tokens + thinking_budget; the ledger reserves that before a call.
 # gemini-3.5-flash-lite rejects thinking_budget 0 (400 INVALID_ARGUMENT, llm-check 2026-12-07);
-# 128 is accepted and bounds thinking.
+# 128 is accepted and bounds thinking. Thinking appears to count toward max_output_tokens, so
+# config.py requires max_output_tokens >= thinking_budget + 256 (room for the answer).
 tasks:
   triage: {queue: triage, model: gemini-3.5-flash-lite, batch: true, max_output_tokens: 600, thinking_budget: 128}

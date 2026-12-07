@@ -3,7 +3,7 @@
 _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** Next: one tiny test call to check thinking settings, then M6-3 triage worker (batch).
+**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). Next: M6-3 triage worker (batch).
 
 ## Done
 - **M6-0 to M6-2 (branch `feat/m6-llm-workers`, not pushed):**
