@@ -2,7 +2,7 @@
 id: kiali
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: networking/service-mesh
 abstract: Management and observability console for the Istio service mesh.
 facets:

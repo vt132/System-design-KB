@@ -2,7 +2,7 @@
 id: firebird
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: data/relational
 abstract: Relational database for Linux, Windows, macOS and Unix, with stored procedures and triggers; derived from
   InterBase.

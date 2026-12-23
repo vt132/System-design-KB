@@ -2,10 +2,10 @@
 id: logstash
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: observability/logging
-abstract: Server-side pipeline that ingests events from many sources, transforms them and sends them to a destination
-  such as Elasticsearch.
+abstract: Log and event processing stage of the Elastic Stack that collects, reshapes and routes events, usually into
+  Elasticsearch.
 facets:
   delivery_model:
   - self_hosted

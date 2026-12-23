@@ -2,7 +2,7 @@
 id: weaviate
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: data/vector
 abstract: Vector database that stores objects with their embeddings and combines vector search with keyword search
   and filters.
@@ -16,10 +16,10 @@ facets:
   - BSD-3-Clause
   license_class:
   - open_source
-  - proprietary
+  - source_available
   maintenance: active
 links:
-  homepage: https://weaviate.io/developers/weaviate/
+  homepage: https://weaviate.io
   repo: https://github.com/weaviate/weaviate
 sources:
 - url: https://raw.githubusercontent.com/weaviate/weaviate/HEAD/README.md

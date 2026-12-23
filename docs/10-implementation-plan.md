@@ -197,7 +197,7 @@ Exit: one budgeted triage batch produces stubs as a PR that passes every gate.
   - On collect, only 23 answers were valid. The schema was stricter than the prompt (it required `reason`, forbade extra fields and rejected `""`), and the Batch API didn't appear to enforce `responseJsonSchema`.
   - After the schema fix, SPDX licence normalisation, and accepting an OSI licence as support for "open source", `kb ingest reprocess` re-checked the stored answers at $0: 193 valid, 155 in scope, giving **137 drafts, 17 quarantined, 1 rejected**.
   - A review of the quarantine (2026-12-23) found licence terms dropped silently, non-Markdown READMEs missed, and bare `GPL-3.0` read as "only". After the fixes and the well-known exemption: **132 drafts, 22 quarantined, 1 rejected**. `kb ingest triage --redo KEY` re-sends chosen candidates.
-  - 16 of the quarantined entries were rewritten and added to `kb/`. The licence-file check then found incomplete licence data in about 20 of the remaining drafts.
+  - 16 of the quarantined entries were rewritten and added to `kb/`, then checked against their sources and approved (`reviewed: true`). The licence-file check then found incomplete licence data in about 20 of the remaining drafts.
 - **M6-4 built and tested** (`kbingest/checks/`): L3 grounding and L4 identity checks on every draft; the exit check is `tests/test_checks.py` (bad outputs are quarantined). See docs/08 for the rules.
 
 | ID | Task | Deps | Size | Exit check |

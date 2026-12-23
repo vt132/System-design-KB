@@ -3,7 +3,7 @@
 _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch ($0.13) → 132 drafts, 22 quarantined, 1 rejected after the quarantine review and fixes (2026-12-23). Quarantine reviewed by an agent at the maintainer's request: 16 stubs added on `content/quarantine-review-1` (`reviewed: false`), 7 held (Cosmos, Fusio, Numa, PageIndex, Pi-hole, SearXNG, Serviette). The maintainer accepted the new eval baseline (Recall@5 96.97: holdout query q-sc-bg-jobs went from rank 5 to 6). Licence-file check built (`kb ingest licences`, branch `feat/m6-licence-check`): 112 drafts with a verified or safely omitted licence. Next: maintainer reviews drafts, then M6-5 (risk classes + PR).
+**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch ($0.13) → 132 drafts, 22 quarantined, 1 rejected after the quarantine review and fixes (2026-12-23). Quarantine reviewed by an agent at the maintainer's request: 16 stubs added on `content/quarantine-review-1` (checked against their sources by an agent, 11 corrected, then set to `reviewed: true` at the maintainer's request, 2026-12-23), 7 held (Cosmos, Fusio, Numa, PageIndex, Pi-hole, SearXNG, Serviette). The maintainer accepted the new eval baseline (Recall@5 96.97: holdout query q-sc-bg-jobs went from rank 5 to 6). Licence-file check built (`kb ingest licences`, branch `feat/m6-licence-check`): 112 drafts with a verified or safely omitted licence. Next: maintainer reviews drafts, then M6-5 (risk classes + PR).
 
 ## Done
 - **M6-0 to M6-2 (branch `feat/m6-llm-workers`, not pushed):**
@@ -45,7 +45,7 @@ _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't
 4. Grow golden queries toward ~50 (scenario queries are weakest: MRR 0.71).
 
 ## In progress
-- Nothing.
+- PR #5 review (2026-12-23): six findings fixed on `feat/m6-licence-check` (cut-off batches, atomic collect, borrowed homepage reputation, prompt markers, split licences). Smaller findings are still open: grounding of numbers with units, ISC / PostgreSQL licence texts, stale or colliding drafts, `.env` parsing.
 
 ## Local environment note
 - The maintainer's machine is low on disk: don't install Python packages locally. Use ml-env for `python -m pytest` (core tests only; server tests need the extra); ruff, mypy, import-linter and server tests run via `sh scripts/ci-in-docker.sh`.

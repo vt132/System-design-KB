@@ -2,7 +2,7 @@
 id: neo4j
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: data/graph
 abstract: Graph database that stores nodes and relationships, with ACID transactions and the Cypher query language.
 tags:
@@ -20,6 +20,8 @@ links:
   repo: https://github.com/neo4j/neo4j
 sources:
 - url: https://raw.githubusercontent.com/neo4j/neo4j/HEAD/README.asciidoc
+  retrieved: 2026-12-23
+- url: https://raw.githubusercontent.com/neo4j/neo4j/HEAD/community/kernel/src/main/java/org/neo4j/kernel/impl/api/KernelImpl.java
   retrieved: 2026-12-23
 - url: https://neo4j.com/docs/cypher-manual/current/introduction/
   retrieved: 2026-12-23

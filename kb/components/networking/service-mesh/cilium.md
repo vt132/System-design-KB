@@ -2,7 +2,7 @@
 id: cilium
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: networking/service-mesh
 abstract: eBPF-based networking, network policy and observability for Kubernetes, with load balancing and service
   mesh features.

@@ -2,7 +2,7 @@
 id: prisma
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: data/orm
 abstract: TypeScript ORM for Node.js applications that use PostgreSQL, MongoDB and other databases.
 aliases:
@@ -27,4 +27,4 @@ sources:
 
 ## What it is
 
-Prisma is an object-relational mapping library for TypeScript. The application describes its data in a contract, which Prisma uses to run queries against the database. Version 8 is a rewrite in TypeScript that starts with PostgreSQL and MongoDB; version 7 stays maintained for eighteen months after the 8.0 release.
+Prisma is an object-relational mapping library for TypeScript. The application describes its data in a contract, which Prisma uses to run queries against the database. Version 8 is a rewrite in TypeScript: PostgreSQL support is generally available, while MongoDB, MySQL, MariaDB and SQLite are in early access. Version 7 stays maintained for eighteen months after the 8.0 release.

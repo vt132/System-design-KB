@@ -2,7 +2,7 @@
 id: n8n
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: compute/workflow-engine
 abstract: Source-available workflow automation tool that connects apps, APIs and AI models through a visual editor
   and custom code.
@@ -25,4 +25,4 @@ sources:
 
 ## What it is
 
-n8n builds workflows from nodes on a visual canvas, with JavaScript or Python steps where a ready-made integration isn't enough. It is used to automate business processes and to build multi-step AI agents. It can be self-hosted or used as a cloud service. The code is under the Sustainable Use License, which allows internal business use but only free-of-charge distribution to others; some files need an enterprise licence.
+n8n builds workflows from nodes on a visual canvas, with JavaScript or Python steps where a ready-made integration isn't enough. It is used to automate business processes and to build multi-step AI agents. It can be self-hosted or used as a cloud service. The code is under the Sustainable Use License, which allows internal business, personal and non-commercial use, and passing the software on to others only free of charge and for non-commercial purposes; some files need an enterprise licence.

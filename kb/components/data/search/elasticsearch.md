@@ -2,7 +2,7 @@
 id: elasticsearch
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: data/search
 abstract: Distributed search and analytics engine for full-text search, vector search, logs and metrics.
 facets:
@@ -29,4 +29,4 @@ sources:
 
 ## What it is
 
-Elasticsearch stores documents across a cluster and makes them searchable in near real time. Typical uses are full-text and vector search in applications, log and metric analysis, and security event search. Most of the source is offered under a choice of AGPL-3.0, SSPL-1.0 or Elastic License 2.0; the x-pack folder is under Elastic License 2.0 only. It can be self-hosted or used as a managed service from Elastic.
+Elasticsearch stores documents across a cluster and makes them searchable in near real time. Typical uses are full-text and vector search in applications, log and metric analysis, and security event search. By default the source is offered under a choice of AGPL-3.0, SSPL-1.0 or Elastic License 2.0; code under Elastic License 2.0 only is kept in the x-pack folder. It can be self-hosted or used as a managed service from Elastic.

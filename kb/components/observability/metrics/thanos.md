@@ -2,7 +2,7 @@
 id: thanos
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: observability/metrics
 abstract: Components that add long-term storage, a global query view and high availability to Prometheus.
 facets:

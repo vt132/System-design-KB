@@ -2,7 +2,7 @@
 id: meilisearch
 kind: component
 level: stub
-reviewed: false
+reviewed: true
 category: data/search
 abstract: Search engine for application and website search, with full-text, semantic and hybrid queries over an
   HTTP API.
