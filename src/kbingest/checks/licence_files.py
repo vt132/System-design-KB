@@ -14,6 +14,7 @@ import re
 import sqlite3
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from kbingest.checks.licences import OSI_APPROVED, family
 from kbingest.fetch.client import Fetcher
@@ -21,14 +22,16 @@ from kbingest.state import utcnow
 
 ENDPOINT = "https://api.github.com/graphql"
 REPOS_PER_QUERY = 25
-_LICENCE_NAME = re.compile(r"^(un)?licen[cs]e|^copying|^eula", re.I)
+_LICENCE_NAME = re.compile(  # LICENSE.md, LICENSE_EE, COPYING, ENTERPRISE-LICENSE.txt
+    r"^(un)?licen[cs]e|^copying|^eula|[-_. ]licen[cs]e(\.(md|txt|rst|adoc|html?))?$", re.I
+)
 _NOT_THE_LICENCE = re.compile(
-    r"third.?party|3rd.?party|dependenc|header|compliance|report|binary|\.(csv|png|svg|json|toml|ya?ml)$",
+    r"third.?party|3rd.?party|dependenc|header|compliance|report|binary"
+    r"|\.(csv|png|svg|json|toml|ya?ml|go|py|rb|rs|js|ts|java|sh)$",
     re.I,
 )
 _MAIN_FILE = re.compile(r"^(?:licen[cs]e|copying)(?:\.\w+)?$", re.I)  # what GitHub looks at
 _EDITION_DIR = re.compile(r"^(ee|enterprise|x-pack|commercial)$", re.I)
-_DIR_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
 
 # Titles and phrases that identify a licence. Order doesn't matter: the earliest match in a file
 # is its main licence, because texts of bundled third-party code come after it.
@@ -38,7 +41,11 @@ _SIGNATURES: list[tuple[str, re.Pattern[str]]] = [
         ("Apache-2.0", r"Apache License,?\s+(?:\(?Version )?2\.0"),
         ("MIT", r"Permission is hereby granted, free of charge, to any person obtaining a copy\s+of"
                 r"|\bMIT License\b"),
-        ("ISC", r"Permission to use, copy, modify, and(?:/or)? distribute this software"),
+        # The same grant; only ISC has conditions. "and/or" has become "and or" (see licences_in).
+        ("ISC", r"modify, and(?: ?or)? distribute this software for any purpose with or without "
+                r"fee is hereby granted, provided"),
+        ("0BSD", r"modify, and(?: ?or)? distribute this software for any purpose with or without "
+                 r"fee is hereby granted\."),
         ("BSD", r"Redistribution and use in source and binary forms|\bBSD-[23]-Clause\b"),
         ("AGPL-3.0", r"GNU AFFERO GENERAL PUBLIC LICENSE,?\s+(?:Version |v)3|\bAGPL-?v?3"),
         ("LGPL-3.0", r"GNU LESSER GENERAL PUBLIC LICENSE\s+Version 3"),
@@ -87,7 +94,7 @@ def licences_in(text: str) -> list[str]:
 @dataclass(frozen=True)
 class LicenceFiles:
     github_spdx: str | None
-    files: Mapping[str, str]  # path -> text
+    files: Mapping[str, str]  # path -> text; "ee/" -> "" for an edition folder without a licence
 
 
 @dataclass(frozen=True)
@@ -106,6 +113,9 @@ def assess(found: LicenceFiles, readme: str = "") -> Assessment:
     main: list[str] = []
     problems: list[str] = []
     for path, text in sorted(found.files.items()):
+        if path.endswith("/"):
+            problems.append(f"the {path} folder has no licence file: check which licence covers it")
+            continue
         named = licences_in(text)
         spdx = found.github_spdx
         if named and spdx and family(spdx) == named[0] and _MAIN_FILE.match(path):
@@ -154,67 +164,89 @@ def _query(repos: list[str], selection: Mapping[str, str]) -> str:
     return "query { " + " ".join(parts) + " }"
 
 
-def _ask(
-    fetcher: Fetcher, token: str, repos: list[str], selection: Mapping[str, str]
-) -> list[dict[str, object] | None]:
+def _ask(fetcher: Fetcher, token: str, selection: Mapping[str, str]) -> dict[str, dict[str, Any]]:
+    """One query with a selection per repository. A repository that GitHub can't find, or answers
+    only in part (an error names it), is left out: half an answer could hide a licence file."""
+    if not selection:
+        return {}
+    repos = list(selection)
     res = fetcher.post_json(
         ENDPOINT, {"query": _query(repos, selection)}, {"authorization": f"bearer {token}"}
     )
-    data = json.loads(res.text).get("data")
-    if data is None:
-        raise RuntimeError("GitHub GraphQL returned no data")
-    return [data.get(f"r{i}") for i in range(len(repos))]  # None: renamed away or deleted
+    payload = json.loads(res.text)
+    data, errors = payload.get("data"), payload.get("errors") or []
+    if data is None or any(not e.get("path") for e in errors):
+        why = "; ".join(str(e.get("message")) for e in errors) or "no data"
+        raise RuntimeError(f"GitHub GraphQL error: {why}")
+    failed = {e["path"][0] for e in errors}
+    answers = {repo: data.get(f"r{i}") for i, repo in enumerate(repos) if f"r{i}" not in failed}
+    return {repo: a for repo, a in answers.items() if a}
 
 
-def licence_paths(entries: Iterable[Mapping[str, str]]) -> list[str]:
-    """Licence files at the top level, plus those of enterprise-edition folders."""
-    paths = []
-    for e in entries:
-        name = e["name"]
-        if e["type"] == "blob" and _LICENCE_NAME.search(name) and not _NOT_THE_LICENCE.search(name):
-            paths.append(name)
-        elif e["type"] == "tree" and _EDITION_DIR.match(name):
-            paths += [f"{name}/{f}" for f in _DIR_FILES]
-    return paths
+def _objects(paths: list[str], fields: str) -> str:
+    """A selection that reads each path as f0, f1, ..."""
+    return " ".join(
+        f"f{i}: object(expression: {json.dumps('HEAD:' + p)}) {{ {fields} }}"
+        for i, p in enumerate(paths)
+    )
+
+
+def licence_paths(entries: Iterable[Mapping[str, str]], folder: str = "") -> list[str]:
+    """The licence files among a folder's entries. `folder` is "" or ends with "/"."""
+    return [
+        folder + e["name"]
+        for e in entries
+        if e["type"] == "blob"
+        and _LICENCE_NAME.search(e["name"])
+        and not _NOT_THE_LICENCE.search(e["name"])
+    ]
+
+
+def edition_folders(entries: Iterable[Mapping[str, str]]) -> list[str]:
+    """Top-level folders that usually hold code under another licence, such as `ee/`."""
+    return [
+        e["name"] + "/" for e in entries if e["type"] == "tree" and _EDITION_DIR.match(e["name"])
+    ]
 
 
 def fetch(con: sqlite3.Connection, fetcher: Fetcher, token: str, repos: Iterable[str]) -> int:
-    """Read and store the licence files of `repos` (owner/name). Returns how many were stored;
-    a repository GitHub can't find is not stored, so it stays unchecked."""
+    """Read and store the licence files of `repos` (owner/name): those at the top level and in
+    enterprise-edition folders. Returns how many repositories were stored; one that GitHub can't
+    find or can't fully answer for is not stored, so it stays unchecked."""
     todo, stored = list(dict.fromkeys(repos)), 0
-    listing = (
-        'licenseInfo { spdxId } object(expression: "HEAD:") '
-        "{ ... on Tree { entries { name type } } }"
-    )
+    tree = "... on Tree { entries { name type } }"
+    listing = f'licenseInfo {{ spdxId }} object(expression: "HEAD:") {{ {tree} }}'
     for start in range(0, len(todo), REPOS_PER_QUERY):
         chunk = todo[start : start + REPOS_PER_QUERY]
-        info = {
-            repo: answer
-            for repo, answer in zip(
-                chunk, _ask(fetcher, token, chunk, dict.fromkeys(chunk, listing)), strict=True
-            )
-            if answer
-        }
-        paths = {r: licence_paths(_entries(a)) for r, a in info.items()}
-        with_files = [r for r in info if paths[r]]
+        info = _ask(fetcher, token, dict.fromkeys(chunk, listing))
+        paths = {r: licence_paths(_entries(a.get("object"))) for r, a in info.items()}
         texts: dict[str, dict[str, str]] = {r: {} for r in info}
-        if with_files:
-            selection = {
-                r: " ".join(
-                    f"f{i}: object(expression: {json.dumps('HEAD:' + p)}) "
-                    "{ ... on Blob { text } }"
-                    for i, p in enumerate(paths[r])
-                )
-                for r in with_files
-            }
-            for r, answer in zip(
-                with_files, _ask(fetcher, token, with_files, selection), strict=True
-            ):
-                for i, p in enumerate(paths[r]):
-                    blob = (answer or {}).get(f"f{i}")
-                    if isinstance(blob, dict) and blob.get("text"):
-                        texts[r][p] = str(blob["text"])
+
+        folders = {
+            r: f for r, a in info.items() if (f := edition_folders(_entries(a.get("object"))))
+        }
+        listed = _ask(fetcher, token, {r: _objects(f, tree) for r, f in folders.items()})
+        for r, answer in listed.items():
+            for i, folder in enumerate(folders[r]):
+                own = licence_paths(_entries(answer.get(f"f{i}")), folder)
+                paths[r] += own
+                if not own:
+                    texts[r][folder] = ""
+
+        with_files = {r: p for r, p in paths.items() if p}
+        read = _ask(
+            fetcher,
+            token,
+            {r: _objects(p, "... on Blob { text }") for r, p in with_files.items()},
+        )
+        for r, answer in read.items():
+            for i, path in enumerate(paths[r]):
+                # Listed but without text (a binary file): kept as "", which nobody can verify.
+                texts[r][path] = str((answer.get(f"f{i}") or {}).get("text") or "")
+
         for r, a in info.items():
+            if (r in folders and r not in listed) or (r in with_files and r not in read):
+                continue
             licence = a.get("licenseInfo")
             spdx = licence.get("spdxId") if isinstance(licence, dict) else None
             con.execute(
@@ -227,8 +259,7 @@ def fetch(con: sqlite3.Connection, fetcher: Fetcher, token: str, repos: Iterable
     return stored
 
 
-def _entries(answer: Mapping[str, object]) -> list[Mapping[str, str]]:
-    tree = answer.get("object")
+def _entries(tree: Any) -> list[Mapping[str, str]]:
     return list(tree.get("entries") or []) if isinstance(tree, dict) else []
 
 

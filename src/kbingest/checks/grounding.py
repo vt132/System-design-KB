@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from importlib import resources
 
 import yaml
@@ -21,36 +22,48 @@ import yaml
 from kbingest.checks.licences import any_osi, family, normalise
 from kbingest.harvest.base import host_of
 
-# Digit groups such as 3, 2.0, 10,000. A digit inside a word (S3, k8s) is not matched.
-_NUMBER = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*(?![\w])")
-# Licence and openness claims, and the key that must appear in the source text to support them.
-_LICENCE_CLAIMS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(rf"\b{pattern}\b", re.I), key)
-    for pattern, key in (
-        (r"open[- ]?source", "opensource"),
-        (r"source[- ]available", "sourceavailable"),
-        (r"proprietary", "proprietary"),
-        (r"MIT(?: licen[cs]e)?", "mit"),
-        (r"Apache(?:[- ]2(?:\.0)?| licen[cs]e)", "apache"),
-        (r"A?GPL(?:v?\d(?:\.\d)?)?|GNU (?:Affero )?General Public", "gpl"),
-        (r"LGPL", "lgpl"),
-        (r"BSD", "bsd"),
-        (r"MPL|Mozilla Public", "mozilla"),
-        (r"SSPL|Server Side Public", "sspl"),
-        (r"BUSL|Business Source", "busl"),
-        (r"Elastic License", "elastic"),
-    )
+# Numbers and versions: 3, 2.0, 10,000, v9.9, 3.0rc1, and with a unit: 10TB, 5 ms, 100k, 40x. Other
+# digits next to letters are names (S3, k8s, x86, 2FA) and are not matched.
+_NUMBER = re.compile(
+    r"(?<![\w.])v?(\d+(?:[.,]\d+)*)"
+    r"(?:-?(?:alpha|beta|rc)\.?\d*|\s?(x|k|m|bn?|[kmgtpe]i?b(?:ps|it)?|[kmg]?hz|[nmuµμ]?s|sec|min|"
+    r"h|hrs?|bit|[rqt]ps))?(?!\w)",
+    re.I,
+)
+_MULTIPLIER = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000, "bn": 1_000_000_000}
+_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
+_OPEN_SOURCE = re.compile(r"\bopen[- ]?sourced?\b", re.I)
+# Licence and openness claims. The same pattern must match the source text to support a claim, on
+# whole words: "limit" doesn't support MIT, nor does "FreeBSD" support BSD.
+_LICENCE_CLAIMS = [
+    _OPEN_SOURCE,
+    *(
+        re.compile(rf"\b(?:{pattern})\b", re.I)
+        for pattern in (
+            r"source[- ]available",
+            r"proprietary",
+            r"MIT(?: licen[cs]ed?)?",
+            r"Apache(?:[- ]v?2(?:\.0)?|(?: Software| Public)?[- ]licen[cs]ed?)",
+            r"A?GPL(?:v?\d(?:\.\d)?)?|GNU (?:Affero )?General Public",
+            r"LGPL(?:v?\d(?:\.\d)?)?|GNU Lesser General Public",
+            r"BSD",
+            r"MPL(?:v?2(?:\.0)?)?|Mozilla Public",
+            r"SSPL(?:v?1)?|Server Side Public",
+            r"BUSL|Business Source",
+            r"Elastic(?: License|-2\.0)",
+        )
+    ),
 ]
-_LICENCE_KEY_ALIASES = {
-    "mozilla": ("mozilla", "mpl"),
-    "busl": ("busl", "businesssource"),
-    "sspl": ("sspl", "serversidepublic"),
-    "gpl": ("gpl", "generalpublic"),
-}
 
 
-def _squash(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", text.lower())
+def _value(match: re.Match[str]) -> str:
+    """The number in one form, so that 100k, 100K and 100,000 are equal. Units aren't compared."""
+    written, unit = match.group(1), (match.group(2) or "").lower()
+    if _THOUSANDS.fullmatch(written):
+        written = written.replace(",", "")
+    if unit in _MULTIPLIER and re.fullmatch(r"\d+(?:\.\d+)?", written):
+        return f"{(Decimal(written) * _MULTIPLIER[unit]).normalize():f}"
+    return written
 
 
 def unsupported_claims(
@@ -58,20 +71,16 @@ def unsupported_claims(
 ) -> list[str]:
     """Specifics in LLM text that the source material doesn't contain. An OSI-approved licence in
     the harvested facts supports an "open source" claim."""
-    source = "\n".join(sources)
-    source_numbers = set(_NUMBER.findall(source))
-    squashed = _squash(source)
+    source = re.sub(r"\s+", " ", "\n".join(sources))
+    known = {_value(m) for m in _NUMBER.finditer(source)}
+    unsupported = [m.group() for m in _NUMBER.finditer(generated) if _value(m) not in known]
+    found = [f"number {n!r} is not in the source data" for n in dict.fromkeys(unsupported)]
     osi = any_osi(licences)
-    found = []
-    for n in dict.fromkeys(_NUMBER.findall(generated)):
-        if n not in source_numbers:
-            found.append(f"number {n!r} is not in the source data")
-    for pattern, key in _LICENCE_CLAIMS:
-        m = pattern.search(generated)
-        if key == "opensource" and osi:
+    for pattern in _LICENCE_CLAIMS:
+        if pattern is _OPEN_SOURCE and osi:
             continue
-        if m and not any(k in squashed for k in _LICENCE_KEY_ALIASES.get(key, (key,))):
-            found.append(f"claim {m.group()!r} is not in the source data")
+        if (claim := pattern.search(generated)) and not pattern.search(source):
+            found.append(f"claim {claim.group()!r} is not in the source data")
     return found
 
 

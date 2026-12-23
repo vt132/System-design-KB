@@ -33,6 +33,34 @@ def test_unsupported_specifics_are_found() -> None:
     assert unsupported_claims(supported, sources) == [], "only claims missing from the sources"
 
 
+def test_numbers_with_units_and_versions_are_checked() -> None:
+    claim = (
+        "Version v9.9 handles 10TB with 5 ms latency and 100k connections, up to 40x, on 3.0rc1."
+    )
+    assert [r.split("'")[1] for r in unsupported_claims(claim, ["nothing"])] == [
+        "v9.9", "10TB", "5 ms", "100k", "40x", "3.0rc1"
+    ]  # fmt: skip
+    source = "v9.9: 10 TB, 5ms, 100,000 connections, 40 times (40x), 3.0"
+    assert unsupported_claims(claim, [source]) == []
+    assert unsupported_claims("About 1.5M rows.", ["1,500,000 rows"]) == []
+    assert unsupported_claims("About 100k rows.", ["100 rows"]) != [], "not the same number"
+    assert unsupported_claims("Runs on k8s, S3, EC2 and x86 with 2FA.", ["nothing"]) == [], "names"
+
+
+def test_licence_claims_need_the_whole_word() -> None:
+    unrelated = "Set the memory limit before you commit. Runs on FreeBSD, next to Apache Kafka."
+    for claim in ("MIT licensed cache.", "A BSD project.", "An Apache-licensed cache."):
+        assert unsupported_claims(claim, [unrelated]) != [], claim
+    for claim, source in (
+        ("MIT licensed cache.", '{"licenses": ["MIT"]}'),
+        ("Apache 2.0 cache.", "Apache License,\nVersion 2.0"),
+        ("Under the Elastic License.", '{"licenses": ["Elastic-2.0"]}'),
+        ("Open-source cache.", "A cache, open\nsourced in 2020"),
+        ("A GPL cache.", "GNU General\nPublic License"),
+    ):
+        assert unsupported_claims(claim, [source]) == [], claim
+
+
 def test_licence_sources_must_agree() -> None:
     assert licence_disagreement({"github": {"MIT"}, "wikidata": {"Apache-2.0"}}) == (
         "licence sources disagree (github: MIT; wikidata: Apache-2.0)"

@@ -3,8 +3,16 @@
 from pathlib import Path
 
 import httpx
+import pytest
 
-from kbingest.checks.licence_files import LicenceFiles, assess, fetch, licence_paths, load
+from kbingest.checks.licence_files import (
+    LicenceFiles,
+    assess,
+    edition_folders,
+    fetch,
+    licence_paths,
+    load,
+)
 from kbingest.fetch.client import Fetcher
 from kbingest.state import connect
 
@@ -34,6 +42,19 @@ def test_plain_licences_are_verified() -> None:
     )
     busl = "Business Source License 1.1 ... purchase a commercial license from the Licensor"
     assert check({"LICENSE": busl}) == ["BUSL-1.1"], "one clear source-available licence"
+
+
+def test_permissive_licences_with_nearly_the_same_text() -> None:
+    grant = "Permission to use, copy, modify, and/or distribute this software for any\npurpose with"
+    isc = f"{grant} or without fee is hereby granted, provided that the above\ncopyright notice"
+    zero_bsd = f"{grant} or without fee is hereby granted.\n\nTHE SOFTWARE IS PROVIDED"
+    postgres = ("Permission to use, copy, modify, and distribute this software and its\n"
+                "documentation for any purpose, without fee, and without a written agreement is\n"
+                "hereby granted, provided that the above copyright notice")  # fmt: skip
+    assert check({"LICENSE": isc}, "ISC") == ["ISC"]
+    assert check({"LICENSE": isc.replace("and/or", "and")}, "ISC") == ["ISC"], "OpenBSD's wording"
+    assert check({"LICENSE": zero_bsd}, "0BSD") == ["0BSD"]
+    assert check({"LICENSE": postgres}, "PostgreSQL") == ["PostgreSQL"], "pgvector"
 
 
 def test_gnu_variant_is_only_stated_when_the_project_states_it() -> None:
@@ -71,33 +92,84 @@ def test_split_or_restricted_licences_need_a_person() -> None:
 
 def test_which_files_are_read() -> None:
     names = ["LICENSE.txt", "COPYING", "EULA.md", "LICENSE-3RD-PARTY", "COPYING.csv",
-             "licenserc.toml", "README.md"]  # fmt: skip
+             "licenserc.toml", "README.md", "ENTERPRISE-LICENSE.txt", "license_check.go",
+             "update-license.sh"]  # fmt: skip
     entries = [{"name": n, "type": "blob"} for n in names]
-    entries += [{"name": "ee", "type": "tree"}, {"name": "licenses", "type": "tree"}]
-    assert licence_paths(entries) == [
-        "LICENSE.txt", "COPYING", "EULA.md", "ee/LICENSE", "ee/LICENSE.md", "ee/LICENSE.txt"
-    ]  # fmt: skip
+    entries += [{"name": n, "type": "tree"} for n in ("ee", "licenses", "Enterprise")]
+    assert licence_paths(entries) == ["LICENSE.txt", "COPYING", "EULA.md", "ENTERPRISE-LICENSE.txt"]
+    assert licence_paths([{"name": "LICENSE_EE.md", "type": "blob"}], "ee/") == ["ee/LICENSE_EE.md"]
+    assert edition_folders(entries) == ["ee/", "Enterprise/"]
 
 
-def test_fetch_stores_texts_and_leaves_missing_repos_unchecked(tmp_path: Path) -> None:
-    listing = {
-        "licenseInfo": {"spdxId": "NOASSERTION"},
-        "object": {
-            "entries": [{"name": "LICENSE", "type": "blob"}, {"name": "ee", "type": "tree"}]
-        },
-    }
-    answers = iter([
-        {"r0": listing, "r1": None},
-        {"r0": {"f0": {"text": MIT}, "f1": {"text": "commercial license"}, "f2": None, "f3": None}},
-    ])  # fmt: skip
+def tree(**entries: str) -> dict[str, object]:
+    return {"entries": [{"name": n.replace("__", "."), "type": t} for n, t in entries.items()]}
+
+
+def run_fetch(
+    tmp_path: Path, answers: list[dict[str, object]], *repos: str
+) -> dict[str, LicenceFiles | None]:
+    """`fetch` against scripted GraphQL answers; what it stored per repository."""
+    replies = iter(answers)
 
     def server(req: httpx.Request) -> httpx.Response:
         assert req.headers["authorization"] == "bearer t"
-        return httpx.Response(200, json={"data": next(answers)})
+        return httpx.Response(200, json=next(replies))
 
     con = connect(tmp_path / "s.sqlite")
     with Fetcher(con, transport=httpx.MockTransport(server), sleep=lambda s: None) as f:
-        assert fetch(con, f, "t", ["o/a", "o/gone"]) == 1
-    got = load(con, "o/a")
-    assert got == LicenceFiles(None, {"LICENSE": MIT, "ee/LICENSE": "commercial license"})
-    assert load(con, "o/gone") is None
+        count = fetch(con, f, "t", repos)
+    assert next(replies, None) is None, "every scripted answer was asked for"
+    stored = {r: load(con, r) for r in repos}
+    assert count == sum(x is not None for x in stored.values())
+    return stored
+
+
+def test_fetch_reads_the_top_level_and_edition_folders(tmp_path: Path) -> None:
+    info = {"spdxId": "NOASSERTION"}
+    stored = run_fetch(
+        tmp_path,
+        [
+            {"data": {"r0": {"licenseInfo": info, "object": tree(LICENSE="blob", ee="tree")},
+                      "r1": None,
+                      "r2": {"licenseInfo": info, "object": tree(LICENSE="blob", ee="tree")}},
+             "errors": [{"type": "NOT_FOUND", "path": ["r1"], "message": "Could not resolve"}]},
+            {"data": {"r0": {"f0": tree(LICENSE_EE__md="blob", main__go="blob")},
+                      "r1": {"f0": tree(main__go="blob")}}},
+            {"data": {"r0": {"f0": {"text": MIT}, "f1": {"text": "commercial license"}},
+                      "r1": {"f0": {"text": MIT}}}},
+        ],
+        "o/a", "o/gone", "o/silent",
+    )  # fmt: skip
+    assert stored["o/a"] == LicenceFiles(
+        None, {"LICENSE": MIT, "ee/LICENSE_EE.md": "commercial license"}
+    )
+    assert stored["o/gone"] is None, "stays unchecked"
+    silent = stored["o/silent"]
+    assert silent == LicenceFiles(None, {"LICENSE": MIT, "ee/": ""})
+    assert assess(LicenceFiles("MIT", silent.files)).problems == [
+        "the ee/ folder has no licence file: check which licence covers it"
+    ]
+
+
+def test_half_an_answer_from_github_is_no_answer(tmp_path: Path) -> None:
+    """LICENSE (MIT) arrived but LICENSE-EE timed out: that must not read as plain MIT."""
+    listing = {"licenseInfo": {"spdxId": "MIT"},
+               "object": {"entries": [{"name": "LICENSE", "type": "blob"},
+                                      {"name": "LICENSE-EE", "type": "blob"}]}}  # fmt: skip
+    stored = run_fetch(
+        tmp_path,
+        [
+            {"data": {"r0": listing, "r1": listing}},
+            {"data": {"r0": {"f0": {"text": MIT}, "f1": None},
+                      "r1": {"f0": {"text": MIT}, "f1": {"text": None}}},
+             "errors": [{"path": ["r0", "f1"], "message": "timeout"}]},
+        ],
+        "o/cut", "o/binary",
+    )  # fmt: skip
+    assert stored["o/cut"] is None, "read again next time"
+    binary = stored["o/binary"]
+    assert binary is not None and assess(binary).problems == [
+        "licence not recognised in LICENSE-EE"
+    ]
+    with pytest.raises(RuntimeError, match="rate limit"):
+        run_fetch(tmp_path, [{"data": None, "errors": [{"message": "rate limit"}]}], "o/x")
