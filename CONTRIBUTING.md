@@ -2,12 +2,12 @@
 
 Thanks for helping build the System Design KB. This guide covers how to contribute, with or without an AI coding agent.
 
-> **Project phase: design.** The architecture spec is in [`docs/`](docs/README.md) and no code exists yet. Current status and next steps: [`.agents/memory/status.md`](.agents/memory/status.md).
+> **Project phase: building.** The architecture spec is in [`docs/`](docs/README.md); the code in `src/` implements it milestone by milestone. Current status and next steps: [`.agents/memory/status.md`](.agents/memory/status.md).
 
 ## Ways to contribute
 
 - **Design feedback:** open an issue that references a doc section or a decision/question id from [`docs/07-decisions.md`](docs/07-decisions.md).
-- **Code:** once scaffolded, follow the package boundaries in [`docs/05`](docs/05-system-architecture.md).
+- **Code:** follow the package boundaries in [`docs/05`](docs/05-system-architecture.md).
 - **KB entries:** follow the [`write-kb-entry`](.agents/skills/write-kb-entry/SKILL.md) procedure.
 - **Corrections:** a fact is wrong or outdated → open an issue with the entry id and a source.
 - **Security:** poisoned or malicious content, or a vulnerability → see [`SECURITY.md`](SECURITY.md). Don't open a public issue.
