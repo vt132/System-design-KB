@@ -20,15 +20,26 @@
       BSD-2-Clause: BSD 2-Clause
       BSD-3-Clause: BSD 3-Clause
       PostgreSQL: PostgreSQL License
+      ISC: ISC License
+      0BSD: BSD Zero Clause License
       MPL-2.0: Mozilla Public License 2.0
       EPL-2.0: Eclipse Public License 2.0
+      EUPL-1.2: European Union Public License 1.2
       LGPL-2.1-only: GNU LGPL v2.1 only
+      LGPL-2.1-or-later: GNU LGPL v2.1 or later
+      LGPL-3.0-only: GNU LGPL v3.0 only
+      LGPL-3.0-or-later: GNU LGPL v3.0 or later
       GPL-2.0-only: GNU GPL v2.0 only
+      GPL-2.0-or-later: GNU GPL v2.0 or later
       GPL-3.0-only: GNU GPL v3.0 only
+      GPL-3.0-or-later: GNU GPL v3.0 or later
       AGPL-3.0-only: GNU AGPL v3.0 only
+      AGPL-3.0-or-later: GNU AGPL v3.0 or later
       BUSL-1.1: Business Source License 1.1 (source-available; converts to open source after a change date)
       SSPL-1.0: Server Side Public License v1 (source-available)
       Elastic-2.0: Elastic License 2.0 (source-available)
+      SUL-1.0: Sustainable Use License 1.0 (source-available; internal, non-commercial or personal use only)
+      LicenseRef-Commons-Clause: Commons Clause rider (source-available; takes away the right to sell the software). List it with the licence it is attached to, and set license_class to source_available.
       LicenseRef-RSALv2: Redis Source Available License v2
       LicenseRef-Redpanda-Community-Edition: Redpanda Community Edition License (binary-only, internal use, 50-core cap; from Redpanda 26.3.1)
       proprietary: Closed source / commercial terms of service

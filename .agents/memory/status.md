@@ -30,7 +30,7 @@ _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't
 - **Repo:** `main` is protected (checks `check` + `docker`, 1 code-owner approval, linear history). Agents work on branches and commit; the maintainer pushes and merges.
 
 ## Open / blocked
-- **Licence vocab (maintainer):** no value for ISC, 0BSD, GPL-family "or later" / unspecified, EUPL-1.2, Commons Clause, Sustainable Use License, so 24 drafts have no licence facet and some stay in quarantine.
+- **Licence vocab:** ISC, 0BSD, EUPL-1.2, the GPL-family "or later" ids, SUL-1.0 and a Commons Clause value were added (approved by the maintainer, 2026-12-23). Still without a value: a GPL-family licence that doesn't say "only" or "or later" (the facet is left out) and Firebird's two licences. Logstash, n8n, Neo4j, OpenFaaS and Firebird have no licence facet yet: a facet change needs human review.
 - **Homepage claims (not fixed, needs data):** a repo that is the only one naming a homepage joins a repo-less listing (e.g. Wikidata) of that homepage, and so gains its sources and age evidence. Count how many real candidates depend on such a link before adding a rule.
 - **LLM reviewer for quarantine:** proposed (advisor only vs. may release), undecided; needs a D33.
 - **Catalog config (vocab, maintainer):** `distsys-for-fun-and-profit`, `google-sre-books`, `awesome-scalability` and `awesome-system-design` index pages list chapters or sections, not items, so `harvest: manual` may fit better.
