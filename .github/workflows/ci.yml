@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install (core + server extra + dev tools, from uv.lock)
-        run: uv sync --locked --extra server
+      - name: Install (core + server and ingest extras + dev tools, from uv.lock)
+        run: uv sync --locked --extra server --extra ingest
 
       - name: Lint
         run: uv run ruff check .

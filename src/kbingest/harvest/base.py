@@ -10,12 +10,12 @@ from __future__ import annotations
 import re
 import sqlite3
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from kbingest.fetch.client import Fetcher
+from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.state import utcnow
 
 _GITHUB = re.compile(
@@ -45,6 +45,42 @@ def homepage_id(url: str | None) -> str | None:
     host = parts.hostname.lower().removeprefix("www.")
     path = parts.path.rstrip("/").lower()
     return host + path
+
+
+# raw.githubusercontent.com is case-sensitive, and not every README is Markdown.
+MARKDOWN_READMES = ("README.md", "readme.md", "Readme.md")
+README_NAMES = (
+    *MARKDOWN_READMES,
+    "README.rst",
+    "README.adoc",
+    "README.asciidoc",
+    "README.markdown",
+    "README.txt",
+    "README",
+)
+
+
+def readme_urls(repo_url: str | None, names: Iterable[str] = README_NAMES) -> list[str]:
+    """Raw README URLs to try, in order, for a GitHub repo ([] for anything else)."""
+    repo = github_repo(repo_url)
+    if not repo:
+        return []
+    base = f"https://raw.githubusercontent.com/{repo.removeprefix('https://github.com/')}/HEAD/"
+    return [base + name for name in names]
+
+
+def fetch_readme(
+    fetcher: Fetcher, repo_url: str | None, names: Iterable[str] = README_NAMES
+) -> str | None:
+    """The repo's README text, or None if it has none; a 404 moves on to the next spelling.
+    Raw README files are data files, so robots.txt does not apply (`api=True`)."""
+    for url in readme_urls(repo_url, names):
+        try:
+            return fetcher.get(url, api=True).text
+        except FetchError as exc:
+            if exc.status != 404:
+                raise
+    return None
 
 
 def host_of(url: str | None) -> str:

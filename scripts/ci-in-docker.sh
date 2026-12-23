@@ -18,7 +18,7 @@ MSYS_NO_PATHCONV=1 docker run --rm \
   -e FIX="$FIX" -e UV_VERSION="$UV_VERSION" \
   python:3.12-slim-trixie sh -euc '
     pip install -q --root-user-action=ignore --disable-pip-version-check "uv==$UV_VERSION"
-    uv sync -q --locked --extra server
+    uv sync -q --locked --extra server --extra ingest
     if [ -n "$FIX" ]; then
       uv run --no-sync ruff format --no-cache .
       uv run --no-sync ruff check --no-cache --fix .

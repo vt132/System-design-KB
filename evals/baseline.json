@@ -1,18 +1,18 @@
 {
-  "build_id": "23caf7db4014be70",
+  "build_id": "4a5fa0058103fb8c",
   "by_split": {
     "dev": {
       "mrr": 0.9783,
-      "ndcg_at_5": 0.9503,
+      "ndcg_at_5": 0.9489,
       "queries": 23,
       "recall_at_5": 100.0,
       "unwanted_in_top_5": 0
     },
     "holdout": {
-      "mrr": 0.845,
-      "ndcg_at_5": 0.8114,
+      "mrr": 0.85,
+      "ndcg_at_5": 0.792,
       "queries": 10,
-      "recall_at_5": 100.0,
+      "recall_at_5": 90.0,
       "unwanted_in_top_5": 0
     }
   },
@@ -88,34 +88,34 @@
     },
     "scenario": {
       "all": {
-        "mrr": 0.7071,
-        "ndcg_at_5": 0.6226,
+        "mrr": 0.7143,
+        "ndcg_at_5": 0.5902,
         "queries": 7,
-        "recall_at_5": 100.0,
+        "recall_at_5": 85.71,
         "unwanted_in_top_5": 0
       },
       "dev": {
         "mrr": 0.9,
-        "ndcg_at_5": 0.7714,
+        "ndcg_at_5": 0.7649,
         "queries": 5,
         "recall_at_5": 100.0,
         "unwanted_in_top_5": 0
       },
       "holdout": {
-        "mrr": 0.225,
-        "ndcg_at_5": 0.2506,
+        "mrr": 0.25,
+        "ndcg_at_5": 0.1533,
         "queries": 2,
-        "recall_at_5": 100.0,
+        "recall_at_5": 50.0,
         "unwanted_in_top_5": 0
       }
     }
   },
   "k": 5,
   "overall": {
-    "mrr": 0.9379,
-    "ndcg_at_5": 0.9082,
+    "mrr": 0.9394,
+    "ndcg_at_5": 0.9013,
     "queries": 33,
-    "recall_at_5": 100.0,
+    "recall_at_5": 96.97,
     "unwanted_in_top_5": 0
   },
   "queries": [
@@ -175,7 +175,8 @@
       "split": "dev",
       "top": [
         "redis",
-        "valkey"
+        "valkey",
+        "cilium"
       ],
       "type": "keyword",
       "unwanted": []
@@ -189,9 +190,9 @@
       "top": [
         "valkey",
         "redis",
-        "nats",
-        "mysql",
-        "postgres"
+        "firebird",
+        "tengine",
+        "nats"
       ],
       "type": "keyword",
       "unwanted": []
@@ -203,11 +204,11 @@
       "rank": 1,
       "split": "holdout",
       "top": [
-        "stripe",
         "idempotency",
+        "stripe",
         "sepay",
-        "rabbitmq",
-        "reconciliation"
+        "reconciliation",
+        "rabbitmq"
       ],
       "type": "keyword",
       "unwanted": []
@@ -254,8 +255,8 @@
         "log-compaction",
         "consensus",
         "idempotency",
-        "eventual-consistency",
-        "event-driven"
+        "redpanda",
+        "eventual-consistency"
       ],
       "type": "keyword",
       "unwanted": []
@@ -321,6 +322,7 @@
       "split": "dev",
       "top": [
         "partitioning",
+        "meilisearch",
         "postgres",
         "mysql"
       ],
@@ -381,8 +383,8 @@
       "top": [
         "competing-consumers",
         "nats",
-        "rabbitmq",
         "dead-letter-queue",
+        "rabbitmq",
         "write-ahead-log"
       ],
       "type": "alias",
@@ -482,8 +484,8 @@
       "rank": 1,
       "split": "holdout",
       "top": [
-        "nats",
-        "rabbitmq"
+        "rabbitmq",
+        "nats"
       ],
       "type": "constraint",
       "unwanted": []
@@ -497,9 +499,9 @@
       "top": [
         "outbox",
         "pub-sub",
+        "prisma",
         "durability",
-        "microservices",
-        "event-driven"
+        "microservices"
       ],
       "type": "scenario",
       "unwanted": []
@@ -523,31 +525,31 @@
     {
       "hit": true,
       "id": "q-sc-cache-latency",
-      "ndcg": 1.0,
+      "ndcg": 0.9675,
       "rank": 1,
       "split": "dev",
       "top": [
         "cache-aside",
         "redis",
+        "neo4j",
         "valkey",
-        "cqrs",
-        "outbox"
+        "cqrs"
       ],
       "type": "scenario",
       "unwanted": []
     },
     {
-      "hit": true,
+      "hit": false,
       "id": "q-sc-bg-jobs",
-      "ndcg": 0.2372,
-      "rank": 5,
+      "ndcg": 0.0,
+      "rank": 6,
       "split": "holdout",
       "top": [
         "idempotency",
         "log-compaction",
-        "delivery-semantics",
         "reconciliation",
-        "rabbitmq"
+        "pci-dss",
+        "delivery-semantics"
       ],
       "type": "scenario",
       "unwanted": []
@@ -587,15 +589,15 @@
     {
       "hit": true,
       "id": "q-sc-distributed-tx",
-      "ndcg": 0.2641,
-      "rank": 4,
+      "ndcg": 0.3066,
+      "rank": 3,
       "split": "holdout",
       "top": [
         "microservices",
         "eventual-consistency",
-        "event-driven",
         "saga",
-        "partitioning"
+        "partitioning",
+        "event-driven"
       ],
       "type": "scenario",
       "unwanted": []

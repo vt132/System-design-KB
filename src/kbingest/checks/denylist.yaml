@@ -1,0 +1,15 @@
+# Links and sources a KB entry may never use (docs/08 §8.3 L3, T9). Changes need maintainer review.
+# - The KB itself: citing it would launder its own claims back into it. Add the public site's
+#   domain here once hosting is decided (Q5).
+# - Link shorteners: they hide the real target, which defeats identity pinning (L4).
+# Add known mirrors and content farms as they are found, with the date and the evidence.
+domains:          # the domain and all its subdomains
+  - bit.ly
+  - tinyurl.com
+  - t.co
+  - goo.gl
+  - ow.ly
+  - is.gd
+  - buff.ly
+url_prefixes:     # case-insensitive
+  - https://github.com/vt132/system-design-kb

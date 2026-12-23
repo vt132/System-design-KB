@@ -179,6 +179,28 @@ Exit: real candidate counts per category from the free sources, at $0.
 ### M6: LLM workers
 Exit: one budgeted triage batch produces stubs as a PR that passes every gate.
 
+**Status (2026-12-07): M6-0 to M6-2 done; no money spent.**
+- **M6-0:** spike results are in D32 (proposed); the SDK notes are in `learnings.md`.
+- **M6-1:** `kbingest/llm/` has:
+  - `ledger.py`: reserve → settle, hard stop per month and per queue, default $0;
+  - `pricing.py`: live price guard, 1-hour freshness;
+  - `client.py`: a Gemini backend, a fake backend, and `LLMClient.call` (price guard → reserve → call → validate → settle → record).
+- **M6-2:** `prompts/triage.md` (version recorded as `id@version+sha8`) and `schemas.py` (`TriageOutput`).
+- **Live check:** D32 approved; `kb ingest llm-check` verified the key, ledger and thinking settings ($0.000239).
+- **M6-3 built and tested offline** (the exit check):
+  - `kb ingest triage [--limit N] [--dry-run]`, `kb ingest collect`, `kb ingest drafts`;
+  - batch submit and collect with ledger reservation (`llm/batch.py`); collect is one transaction, and a cut-off submission is found again by its job name;
+  - triage worker (`llm/workers/triage.py`): README excerpts, deterministic facets and links, serve-safe and collision checks, then `kb validate` on a copy of the KB, giving `draft` / `quarantined` / `rejected`;
+  - dry run on 200 real candidates: ~$0.18 expected, $0.30 reserved, 12 flagged by L1 (8 of them on a bare "you must").
+- **L1 tuning (D25):** only the excerpt sent to the LLM is checked, and the bare "you must" was dropped (12 flags → 0).
+- **First real batch** (200 candidates, maintainer, 2026-12-07): **$0.13**.
+  - On collect, only 23 answers were valid. The schema was stricter than the prompt (it required `reason`, forbade extra fields and rejected `""`), and the Batch API didn't appear to enforce `responseJsonSchema`.
+  - After the schema fix, SPDX licence normalisation, and accepting an OSI licence as support for "open source", `kb ingest reprocess` re-checked the stored answers at $0: 193 valid, 155 in scope, giving **137 drafts, 17 quarantined, 1 rejected**.
+  - A review of the quarantine (2026-12-23) found licence terms dropped silently, non-Markdown READMEs missed, and bare `GPL-3.0` read as "only". After the fixes and the well-known exemption: **132 drafts, 22 quarantined, 1 rejected**. `kb ingest triage --redo KEY` re-sends chosen candidates.
+  - 16 of the quarantined entries were rewritten and added to `kb/`, then checked against their sources and approved (`reviewed: true`). The licence-file check then found incomplete licence data in about 20 of the remaining drafts.
+- **After the PR #5 review (2026-12-23):** the triage prompt is version 5, `kb ingest drafts --out` refuses a folder that holds an earlier export, and stored licence files need one `kb ingest licences --refresh` (edition folders are now listed, not guessed).
+- **M6-4 built and tested** (`kbingest/checks/`): L3 grounding and L4 identity checks on every draft; the exit check is `tests/test_checks.py` (bad outputs are quarantined). See docs/08 for the rules.
+
 | ID | Task | Deps | Size | Exit check |
 |---|---|---|---|---|
 | M6-0 | Spike: Gemini model names, pricing, Batch API and structured output in the current `google-genai` SDK; whether the credit applies (D22) | – | S | Decision recorded |

@@ -1,0 +1,17 @@
+# Gemini prices (USD per 1M tokens) and per-task settings for the token ledger (D32, docs/05 §5.6).
+# Prices change: `kb ingest prices` compares this file with the live page, and LLM spending is
+# blocked unless that check passed within the last hour. Update `checked` when you change a price.
+# Lowest tier is gemini-3.5-flash-lite (maintainer, 2026-12-07); don't add older models.
+# Output prices include thinking tokens. Batch prices apply to the Batch API.
+checked: 2026-12-07
+source: https://ai.google.dev/gemini-api/docs/pricing
+
+models:
+  gemini-3.5-flash-lite: {input: 0.30, output: 2.50, batch_input: 0.15, batch_output: 1.25}
+
+# Worst-case output = max_output_tokens + thinking_budget; the ledger reserves that before a call.
+# gemini-3.5-flash-lite rejects thinking_budget 0 (400 INVALID_ARGUMENT, llm-check 2026-12-07);
+# 128 is accepted and bounds thinking. Thinking appears to count toward max_output_tokens, so
+# config.py requires max_output_tokens >= thinking_budget + 256 (room for the answer).
+tasks:
+  triage: {queue: triage, model: gemini-3.5-flash-lite, batch: true, max_output_tokens: 600, thinking_budget: 128}
