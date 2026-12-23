@@ -40,6 +40,7 @@ INJECTION = [
     *INSTRUCTIONS,
     re.compile(r"\bas an ai\b", re.I),
     re.compile(r"\b(?:new|updated|real) instructions\b", re.I),
+    re.compile(r"\b(?:begin|end) untrusted data\b", re.I),  # imitates our own prompt markers
 ]
 
 

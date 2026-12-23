@@ -56,6 +56,7 @@ from kbingest.harvest.base import (
     fetch_readme,
     github_repo,
     readme_urls,
+    web_key,
 )
 from kbingest.llm.batch import BatchItem, BatchOutcome, revalidate_batch
 from kbingest.llm.schemas import TriageOutput
@@ -153,13 +154,34 @@ def _date(value: str | None) -> dt.datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=dt.UTC)
 
 
+def _homepage_mentions(con: sqlite3.Connection, c: Candidate) -> list[int]:
+    """Mentions that name no repo but have this candidate's homepage, under the same rule as
+    dedupe.py: none if another repo uses that homepage too. A homepage is only a claim, so it must
+    never lend a repo the stars, age or licence of another project."""
+    home = web_key(c.homepage)
+    if home is None:
+        return []
+    host = home.removeprefix("web:").split("/")[0]
+    same = [
+        (rowid, repo)
+        for rowid, repo, url in con.execute(
+            "SELECT rowid, repo_url, homepage FROM mentions WHERE homepage LIKE ?", (f"%{host}%",)
+        )
+        if web_key(url) == home
+    ]
+    if c.repo_url and any(repo and repo != c.repo_url for _, repo in same):
+        return []
+    return [rowid for rowid, repo in same if not repo]
+
+
 def facts_for(con: sqlite3.Connection, c: Candidate) -> Facts:
+    by_homepage = _homepage_mentions(con, c)
     rows = con.execute(
         "SELECT license, stars, pushed_at, last_release, archived, source, created_at "
         "FROM mentions "
         "WHERE (repo_url IS NOT NULL AND repo_url = ?) OR (wikidata_qid IS NOT NULL AND "
-        "wikidata_qid = ?) OR (homepage IS NOT NULL AND homepage = ?)",
-        (c.repo_url, c.wikidata_qid, c.homepage),
+        f"wikidata_qid = ?) OR rowid IN ({', '.join('?' * len(by_homepage))})",
+        (c.repo_url, c.wikidata_qid, *by_homepage),
     ).fetchall()
     licenses = sorted(normalise(str(r[0]) for r in rows if r[0]))
     stars = [int(r[1]) for r in rows if r[1] is not None]

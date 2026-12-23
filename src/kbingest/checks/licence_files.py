@@ -124,6 +124,9 @@ def assess(found: LicenceFiles, readme: str = "") -> Assessment:
     if problems:
         return Assessment(problems=problems)
     licences = list(dict.fromkeys(main))
+    if len(licences) > 1 and any(x in _PLAIN_RESTRICTED for x in licences):
+        # E.g. LICENSE (MIT) + LICENSE-EE (BUSL): which code is under which needs a person.
+        return Assessment(problems=[f"split licences in separate files: {', '.join(licences)}"])
     if not found.github_spdx and any(x in OSI_APPROVED for x in licences):
         # In the first batch half of these were split licences (Hazelcast, Infisical, Timescale).
         return Assessment(

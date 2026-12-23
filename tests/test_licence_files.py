@@ -60,6 +60,10 @@ def test_split_or_restricted_licences_need_a_person() -> None:
     core = "The core is licensed under the Apache License, Version 2.0. Some features need an "
     split = {"LICENSE": APACHE, "LICENSE-ENTERPRISE": core + "enterprise license."}
     assert check(split, "Apache-2.0")[0] == "PROBLEM", "GreptimeDB: GitHub only saw LICENSE"
+    for restricted in ("Business Source License 1.1", "Server Side Public License VERSION 1",
+                       "Elastic License 2.0"):  # fmt: skip
+        for path in ("LICENSE-EE", "ee/LICENSE"):
+            assert check({"LICENSE": MIT, path: restricted}, "MIT")[0] == "PROBLEM", restricted
     assert check({"LICENSE": MIT}, github="Apache-2.0") == [
         "PROBLEM", "GitHub says Apache-2.0, the files say MIT"
     ]  # fmt: skip

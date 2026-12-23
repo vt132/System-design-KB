@@ -12,12 +12,17 @@
 The recorded version is `<id>@<version>+<sha8>`, where sha8 hashes the whole file: an edit that
 forgets to bump `version` still changes what is recorded with every output. Placeholders use
 `$name` (string.Template), so JSON braces in a prompt need no escaping; a missing value raises.
+
+`$boundary` is filled in here with a new random code for every render. Prompts put it in the
+markers around untrusted data (docs/08 L1): these files are public, so with fixed markers a README
+could close its own data block and carry on as if it were the prompt.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+import secrets
 from dataclasses import dataclass
 from importlib import resources
 from string import Template
@@ -40,7 +45,7 @@ class Prompt:
 
     def render(self, **values: str) -> str:
         try:
-            return self.user.substitute(values)
+            return self.user.substitute(values, boundary=secrets.token_hex(8))
         except KeyError as exc:
             raise PromptError(f"prompt {self.id}: no value for ${exc.args[0]}") from None
 
