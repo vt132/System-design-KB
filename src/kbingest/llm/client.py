@@ -207,7 +207,7 @@ class LLMClient:
         ledger: Ledger,
         con: sqlite3.Connection,
         prices: dict[str, Price],
-        price_guard: Callable[[sqlite3.Connection, str], None] = require_current_prices,
+        price_guard: Callable[[sqlite3.Connection, str, Price], None] = require_current_prices,
     ) -> None:
         self.backend = backend
         self.ledger = ledger
@@ -228,8 +228,8 @@ class LLMClient:
         """One interactive call. Raises PriceCheckRequired or BudgetExceeded before sending.
         If it fails without proof that the provider refused it, the worst-case cost stays reserved:
         it may have been billed."""
-        self.price_guard(self.con, config.model)
         price = self.prices[config.model]
+        self.price_guard(self.con, config.model, price)
         text = prompt.render(**values)
         estimate = price.cost(
             estimate_input_tokens(prompt.system, text), config.worst_case_output_tokens

@@ -69,10 +69,12 @@ def readme_urls(repo_url: str | None, names: Iterable[str] = README_NAMES) -> li
     return [base + name for name in names]
 
 
-def fetch_readme(fetcher: Fetcher, repo_url: str | None) -> str | None:
+def fetch_readme(
+    fetcher: Fetcher, repo_url: str | None, names: Iterable[str] = README_NAMES
+) -> str | None:
     """The repo's README text, or None if it has none; a 404 moves on to the next spelling.
     Raw README files are data files, so robots.txt does not apply (`api=True`)."""
-    for url in readme_urls(repo_url):
+    for url in readme_urls(repo_url, names):
         try:
             return fetcher.get(url, api=True).text
         except FetchError as exc:

@@ -7,8 +7,8 @@ be able to lower a cost estimate. Before LLM spending:
   compares
   them with models.yaml and records the result in `price_checks`;
 - `require_current_prices` (called by LLMClient) blocks unless the model's latest check is ok and
-  younger than MAX_AGE. A price change therefore stops spending until models.yaml is updated and
-  reviewed.
+  younger than MAX_AGE, and it checked the prices now in use. A price change, by Google or in
+  models.yaml, therefore stops spending until the two agree again.
 """
 
 from __future__ import annotations
@@ -19,10 +19,11 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from kbingest.fetch.client import Fetcher
 from kbingest.llm.config import ModelPrice, ModelsFile
+from kbingest.llm.ledger import Price
 from kbingest.state import utcnow
 
 PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing"
@@ -126,18 +127,24 @@ def check_prices(
 def require_current_prices(
     con: sqlite3.Connection,
     model: str,
+    price: Price,
     now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
     max_age: dt.timedelta = MAX_AGE,
 ) -> None:
-    """Raise PriceCheckRequired unless the model's latest check passed within `max_age`."""
+    """Raise PriceCheckRequired unless the model's latest check passed within `max_age`, for the
+    same `price` that the ledger is about to use."""
     row = con.execute(
-        "SELECT ts, ok, error FROM price_checks WHERE model = ? ORDER BY id DESC LIMIT 1", (model,)
+        "SELECT ts, ok, error, configured FROM price_checks WHERE model = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (model,),
     ).fetchone()
     hint = "run `kb ingest prices`"
     if row is None:
         raise PriceCheckRequired(f"{model}: prices never checked; {hint}")
-    ts, ok, error = row
+    ts, ok, error, configured = row
     if not ok:
         raise PriceCheckRequired(f"{model}: last price check failed ({error}); {hint}")
     if now() - dt.datetime.fromisoformat(ts) > max_age:
         raise PriceCheckRequired(f"{model}: last price check is older than {max_age}; {hint}")
+    if json.loads(configured) != asdict(price):
+        raise PriceCheckRequired(f"{model}: models.yaml changed since the last price check; {hint}")

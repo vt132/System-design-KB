@@ -34,7 +34,7 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
 - Convert to plain text. **Drop hidden content**: HTML comments, `display:none` / `hidden` / `aria-hidden` elements, `alt` / `title` attributes, `<script>` and `<style>`, zero-width and bidi-control characters.
 - Wrap source text in clearly marked data delimiters in prompts. The system prompt states that source text is data and never instructions. **Each request's delimiters carry a new random code** (`$boundary`), because the prompt files are public: with fixed delimiters a README could close its own block. Text that imitates the delimiters is flagged.
 - **Injection heuristics** (regex + keyword list: "ignore previous", "system prompt", "as an AI", instructions addressed to assistants or AI agents). A hit doesn't block the fetch. It marks the source `suspicious`, and the resulting change is sent to quarantine.
-  - Only text that is actually given to an LLM is checked.
+  - Only text that is actually given to an LLM is checked: the README excerpt, and the candidate's harvested name and categories (anyone can edit a Wikidata label).
   - **Tuning (D25, maintainer, 2026-12-07):** on the first 200 real READMEs, 8 of 12 hits were in text never sent to the LLM, and the bare phrase "you must" matched only install and licence instructions. So the check now covers just the excerpt sent to the LLM, and "you must" was removed from the list.
 
 ### L2: Constrain the LLM workers
@@ -62,12 +62,12 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
 **For new stubs (M6-4, `kbingest/checks/`):** every finding below sends the draft to quarantine; nothing is rewritten.
 - **L3:**
   - licence and maintenance come from structured sources, never from the LLM;
-  - **licence files (`kb ingest licences`, 2026-12-23):** each project's own licence files are read from its repository and replace the registry data when they are plain and fully recognised. Split editions (also when each licence has its own file, e.g. MIT + BUSL-1.1), restricted terms, unrecognised or missing files, and any open-source result that GitHub doesn't independently confirm, quarantine the draft; so does a licence that was never checked;
+  - **licence files (`kb ingest licences`, 2026-12-23):** each project's own licence files are read from its repository and replace the registry data when they are plain and fully recognised. Split editions (also when each licence has its own file, e.g. MIT + BUSL-1.1), restricted terms, unrecognised or missing files, and any open-source result that GitHub doesn't independently confirm, quarantine the draft; so does a licence that was never checked. An edition folder (`ee/`, `enterprise/`, ...) without a licence file of its own also quarantines it, and a repository that GitHub answers for only in part stays unchecked;
   - if the sources disagree on the licence, the draft is quarantined;
   - a licence term the vocabulary doesn't know (e.g. Commons Clause) quarantines the draft; it is never dropped silently;
   - `GPL-3.0` and similar ids don't say "only" or "or later", so the licence facet is left out unless another source gives the exact variant;
-  - a draft written without a README (under 200 characters of source text) is quarantined as ungrounded. The text each request carried is stored, so later fetches can't ground it after the fact;
-  - any number, version, licence name or "open source" claim in the generated text must appear in what the model was given (the README excerpt and the candidate data);
+  - a draft written without a README (under 200 characters of source text) is quarantined as ungrounded. The text each request carried is stored, so later fetches can't ground it after the fact. A README that could not be read (network error, rate limit) is not a missing one: that candidate waits for a later batch;
+  - any number, version, licence name or "open source" claim in the generated text must appear in what the model was given (the README excerpt and the candidate data). Numbers with a unit or a `v` count too (`10TB`, `5 ms`, `v9.9`; `100k` equals `100,000`), and licence names must match as whole words;
   - links may not use the domain denylist (`kbingest/checks/denylist.yaml`).
 - **L4:**
   - **name lookalikes:** the same name with a different repo; one edit away for names of 4 or more characters; ratio ≥ 88 for names of 8 or more;

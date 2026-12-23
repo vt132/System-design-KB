@@ -23,7 +23,14 @@ from kbcore.query import normalise_term
 from kbcore.vocab import ConceptSource, load_vocab
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import Link, Sanitized, sanitize_html, sanitize_markdown
-from kbingest.harvest.base import Harvester, fetch_readme, github_repo, homepage_id, host_of
+from kbingest.harvest.base import (
+    MARKDOWN_READMES,
+    Harvester,
+    fetch_readme,
+    github_repo,
+    homepage_id,
+    host_of,
+)
 
 _NOISE = re.compile(
     r"^(?:click|here|pdf|download|edit|sign in|log ?in|next|previous|back|home|more|"
@@ -33,11 +40,12 @@ _NOISE = re.compile(
 
 
 def fetch_index(fetcher: Fetcher, source: ConceptSource) -> tuple[str, bool]:
-    """(text, is_markdown) of the catalog's index: a GitHub README, or the index page."""
+    """(text, is_markdown) of the catalog's index: a GitHub README, or the index page. Only a
+    Markdown README: links in other formats aren't recognised, so the catalog would look empty."""
     if github_repo(source.url):
-        text = fetch_readme(fetcher, source.url)
+        text = fetch_readme(fetcher, source.url, (*MARKDOWN_READMES, "README.markdown"))
         if text is None:
-            raise FetchError(source.url, "no README found", 404)
+            raise FetchError(source.url, "no Markdown README found", 404)
         return text, True
     return fetcher.get(source.url).text, False
 

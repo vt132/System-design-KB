@@ -13,7 +13,7 @@ from typing import Annotated, Any
 
 import typer
 
-from kbcli.dotenv import load_dotenv
+from kbcli.dotenv import DotenvError, load_dotenv
 from kbcore import __version__
 from kbcore.build import BuildError, build_all
 from kbcore.evals import DEFAULT_TOLERANCE, check_gate, run_evals, write_report
@@ -42,7 +42,10 @@ def _print_issues(issues: list[Issue]) -> None:
 @app.callback()
 def main() -> None:
     """System Design KB tools. Settings and keys can also come from a `.env` file."""
-    load_dotenv()
+    try:
+        load_dotenv()
+    except DotenvError as exc:  # most commands don't need it
+        typer.echo(f"warning: {exc}", err=True)
 
 
 @app.command()
@@ -424,7 +427,16 @@ def ingest_triage(
         return
     ctx = prompt_context(kb, load_vocab(kb))
     with Fetcher(con, host_intervals=HOST_INTERVALS) as fetcher:
-        items = build_items(fetcher, con, ctx, candidates)
+        items, unread = build_items(fetcher, con, ctx, candidates)
+    if unread:
+        typer.echo(
+            f"{len(unread)} candidate(s) left for a later run, their README could not be read: "
+            f"{', '.join(unread[:5])}{', ...' if len(unread) > 5 else ''}",
+            err=True,
+        )
+    if not items:
+        typer.echo("nothing to send", err=True)
+        raise typer.Exit(code=1)
     price = models.price(config.model)
     _, worst = estimate_batch(price, config, prompt, items)
     typical = sum(
@@ -525,7 +537,7 @@ def ingest_drafts(
     """Stub drafts from triage, by status, with reasons; optionally export them for review."""
     import json as _json
 
-    from kbingest.llm.workers.triage import STATUSES, export_drafts
+    from kbingest.llm.workers.triage import STATUSES, ExportExists, export_drafts
     from kbingest.state import connect
 
     statuses = status or list(STATUSES)
@@ -544,7 +556,11 @@ def ingest_drafts(
         for rel, why in items[:show]:
             typer.echo(f"  {rel}" + (f"  ({why})" if why else ""))
     if out is not None:
-        counts = export_drafts(con, out, statuses)
+        try:
+            counts = export_drafts(con, out, statuses)
+        except ExportExists as exc:
+            typer.echo(f"not exported: {exc}", err=True)
+            raise typer.Exit(code=1) from None
         written = ", ".join(f"{n} {st}" for st, n in counts.items())
         typer.echo(f"wrote {written} under {out}/<status>/ (reasons in _reasons.md)")
     con.close()
@@ -606,5 +622,7 @@ def ingest_licences(
     with Fetcher(con) as fetcher:
         stored = licence_files.fetch(con, fetcher, token, todo)
     typer.echo(f"read the licence files of {stored} of {len(todo)} repositories")
+    if stored < len(todo):
+        typer.echo("the others are gone or GitHub had an error; run this again to retry them")
     _rebuild(con, collected_batches(con), kb)
     con.close()

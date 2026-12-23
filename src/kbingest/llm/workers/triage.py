@@ -246,13 +246,9 @@ def prompt_context(kb_root: Path, vocab: Vocab) -> PromptContext:
 def readme_excerpt(fetcher: Fetcher, c: Candidate) -> tuple[str, tuple[str, ...]]:
     """(sanitized start of the README or "", injection phrases in that excerpt). Only the excerpt is
     sent to the LLM, so only the excerpt is checked: text the model never reads can't steer it
-    (8 of 12 flags in the first 200 READMEs were beyond the excerpt)."""
-    if not github_repo(c.repo_url):
-        return "", ()
-    try:
-        text = fetch_readme(fetcher, c.repo_url)
-    except FetchError:
-        return "", ()
+    (8 of 12 flags in the first 200 READMEs were beyond the excerpt). Raises FetchError when the
+    README could not be read, which is not the same as having none."""
+    text = fetch_readme(fetcher, c.repo_url)
     if text is None:
         return "", ()
     excerpt = excerpt_of(text, c.repo_url)
@@ -299,21 +295,31 @@ def candidate_data(c: Candidate, f: Facts) -> dict[str, Any]:
 
 def build_items(
     fetcher: Fetcher, con: sqlite3.Connection, ctx: PromptContext, candidates: Iterable[Candidate]
-) -> list[BatchItem]:
-    items = []
+) -> tuple[list[BatchItem], list[str]]:
+    """(items to send, keys left for a later batch because their README could not be read just now:
+    without it the model would write from memory, and a valid answer is never asked for again)."""
+    items: list[BatchItem] = []
+    unread: list[str] = []
     for c in candidates:
         f = facts_for(con, c)
-        readme, suspicious = readme_excerpt(fetcher, c)
-        data = candidate_data(c, f)
+        try:
+            readme, suspicious = readme_excerpt(fetcher, c)
+        except FetchError:
+            unread.append(c.key)
+            continue
+        # Names and categories come from registries that anyone can edit, so they get the same L1
+        # treatment as the README.
+        data = HIDDEN.sub("", json.dumps(candidate_data(c, f), ensure_ascii=False, indent=1))
+        suspicious = tuple(sorted({*suspicious, *flag_injection(data)}))
         values = {
             "scope": ctx.scope,
             "categories": ctx.categories,
             "concepts": ctx.concepts,
-            "candidate": json.dumps(data, ensure_ascii=False, indent=1),
+            "candidate": data,
             "readme": readme or "(no README available)",
         }
         items.append(BatchItem(c.key, values, suspicious, source_text=readme))
-    return items
+    return items, unread
 
 
 # --------------------------------------------------------------------------------------- drafts
@@ -553,27 +559,71 @@ def apply_checks(
     return replace(draft, status="quarantined", reasons=draft.reasons + found)
 
 
+def flag_id_clashes(con: sqlite3.Connection, drafts: list[Draft]) -> list[Draft]:
+    """Two projects can't share an entry id. The more important candidate keeps it; the other
+    drafts, new or stored earlier, are quarantined. Returns `drafts` plus the stored ones that
+    changed."""
+    subjects = {d.subject for d in drafts}
+    stored = [d for d in load_drafts(con) if d.subject not in subjects]
+    importance = dict(con.execute("SELECT key, importance FROM candidates").fetchall())
+    same_id: dict[str, list[Draft]] = {}
+    for d in [*drafts, *stored]:
+        if d.status != "rejected":
+            same_id.setdefault(normalise_term(d.entry_id), []).append(d)
+    flagged = {}
+    for group in same_id.values():
+        first, *others = sorted(group, key=lambda d: (-importance.get(d.subject, 0.0), d.subject))
+        reason = f"id {first.entry_id!r} is also used by the draft of {first.subject}"
+        for d in others:
+            if reason not in d.reasons:
+                flagged[d.subject] = replace(d, status="quarantined", reasons=[*d.reasons, reason])
+    changed = [flagged[d.subject] for d in stored if d.subject in flagged]
+    return [flagged.get(d.subject, d) for d in drafts] + changed
+
+
 def validate_drafts(drafts: list[Draft], kb_root: Path) -> list[Draft]:
     """Run the full `kb validate` on a temporary copy of the KB with the non-rejected drafts
-    added; drafts with errors become `rejected`."""
-    candidates = [d for d in drafts if d.status != "rejected"]
-    if not candidates:
-        return drafts
-    errors: dict[str, list[str]] = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp) / "kb"
-        shutil.copytree(kb_root, root, ignore=shutil.ignore_patterns("_index.md"))
-        for d in candidates:
-            target = root / d.rel_path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(d.text, encoding="utf-8", newline="\n")
-        for issue in validate_kb(root).errors:
-            errors.setdefault(issue.path, []).append(f"kb validate: {issue.rule}: {issue.message}")
+    added; drafts with errors become `rejected`. Drafts with the same id are checked in separate
+    copies, so one can't hide, or be blamed for, the errors of another."""
+    rounds: list[dict[str, Draft]] = []  # id -> draft
+    for d in drafts:
+        if d.status == "rejected":
+            continue
+        name = normalise_term(d.entry_id)
+        free = next((r for r in rounds if name not in r), None)
+        if free is None:
+            rounds.append(free := {})
+        free[name] = d
+    errors: dict[str, list[str]] = {}  # subject -> errors
+    for batch in rounds:
+        by_path = {d.rel_path: d.subject for d in batch.values()}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "kb"
+            shutil.copytree(kb_root, root, ignore=shutil.ignore_patterns("_index.md"))
+            for d in batch.values():
+                target = root / d.rel_path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(d.text, encoding="utf-8", newline="\n")
+            for issue in validate_kb(root).errors:
+                if subject := by_path.get(issue.path):
+                    problem = f"kb validate: {issue.rule}: {issue.message}"
+                    errors.setdefault(subject, []).append(problem)
     return [
-        replace(d, status="rejected", reasons=d.reasons + errors[d.rel_path])
-        if d.rel_path in errors and d.status != "rejected"
+        replace(d, status="rejected", reasons=d.reasons + errors[d.subject])
+        if d.subject in errors
         else d
         for d in drafts
+    ]
+
+
+def load_drafts(con: sqlite3.Connection) -> list[Draft]:
+    rows = con.execute(
+        "SELECT subject, entry_id, category, text, status, reasons, llm_output_id FROM drafts "
+        "ORDER BY status, rel_path, subject"
+    )
+    return [
+        Draft(subject, entry_id, category, text, status, json.loads(reasons), output_id)
+        for subject, entry_id, category, text, status, reasons, output_id in rows
     ]
 
 
@@ -617,16 +667,22 @@ def drafts_from_outcomes(
     kb_root: Path,
     now: dt.datetime | None = None,
 ) -> list[Draft]:
-    """Turn one collected triage batch into validated, stored drafts."""
+    """Turn one collected triage batch into validated, stored drafts. An earlier draft is removed
+    when its own answer is no longer valid, or when a newer valid answer gives no draft."""
     now = now or dt.datetime.now(dt.UTC)
     vocab = load_vocab(kb_root)
     known, concepts = known_names(kb_root)
     references = identity_references(con, kb_root)
     denylist = load_denylist()
-    drafts = []
+    drafts: list[Draft] = []
+    outdated: list[tuple[str, int | None]] = []  # subject, only the draft of this answer (or any)
     for o in outcomes:
         c = load_candidate(con, o.subject)
-        if o.output is None or c is None or _superseded(con, o):
+        if o.output is None:
+            if o.output_id is not None:
+                outdated.append((o.subject, o.output_id))
+            continue
+        if c is None or _superseded(con, o):
             continue
         facts = verify_licence(con, c, facts_for(con, c))
         # Batch 1 predates stored source texts; it only looked for Markdown READMEs.
@@ -644,47 +700,63 @@ def drafts_from_outcomes(
             now=now,
             llm_output_id=o.output_id,
         )
-        if draft:
-            drafts.append(
-                apply_checks(
-                    draft,
-                    c,
-                    facts,
-                    o.output,
-                    readme=source,
-                    references=references,
-                    denylist=denylist,
-                    now=now,
-                )
+        if draft is None:
+            outdated.append((o.subject, None))
+            continue
+        drafts.append(
+            apply_checks(
+                draft,
+                c,
+                facts,
+                o.output,
+                readme=source,
+                references=references,
+                denylist=denylist,
+                now=now,
             )
-    drafts = validate_drafts(drafts, kb_root)
+        )
+    new = {d.subject for d in drafts}
+    con.executemany(
+        "DELETE FROM drafts WHERE subject = ? AND (? IS NULL OR llm_output_id = ?)",
+        [(subject, output_id, output_id) for subject, output_id in outdated],
+    )
+    drafts = validate_drafts(flag_id_clashes(con, drafts), kb_root)
     store_drafts(con, drafts)
-    return drafts
+    return [d for d in drafts if d.subject in new]
 
 
 STATUSES = ("draft", "quarantined", "rejected")
+
+
+class ExportExists(RuntimeError):
+    """The folder still holds an earlier export."""
 
 
 def export_drafts(
     con: sqlite3.Connection, out: Path, statuses: Iterable[str] = STATUSES
 ) -> dict[str, int]:
     """Write drafts as files for review: `out/<status>/<path under kb/>`, plus
-    `out/<status>/_reasons.md` listing why each one has that status. Returns files per status."""
+    `out/<status>/_reasons.md` listing why each one has that status. Returns files per status.
+    Raises ExportExists instead of mixing with an earlier export: a draft that has since been
+    quarantined would still be in its `draft/` folder, and a reviewer's edits would be lost."""
+    for status in STATUSES:
+        if (out / status).is_dir() and any((out / status).iterdir()):
+            raise ExportExists(f"{out / status} already has files; use a new folder or delete them")
     wanted = list(statuses)
     counts = dict.fromkeys(wanted, 0)
     reasons: dict[str, list[str]] = {s: [] for s in wanted}
-    rows = con.execute(
-        "SELECT status, rel_path, reasons, text, subject FROM drafts ORDER BY status, rel_path"
-    ).fetchall()
-    for status, rel, why, text, subject in rows:
-        if status not in counts:
+    for d in load_drafts(con):
+        if d.status not in counts:
             continue
-        target = out / status / rel
+        rel = d.rel_path
+        if (out / d.status / rel).exists():  # another candidate with the same id
+            rel = f"{rel.removesuffix('.md')}--{slugify(d.subject)}.md"
+        target = out / d.status / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8", newline="\n")
-        counts[status] += 1
-        listed = "; ".join(json.loads(why)) or "-"
-        reasons[status].append(f"| `{rel}` | {subject} | {listed} |")
+        target.write_text(d.text, encoding="utf-8", newline="\n")
+        counts[d.status] += 1
+        listed = "; ".join(d.reasons) or "-"
+        reasons[d.status].append(f"| `{rel}` | {d.subject} | {listed} |")
     for status, lines in reasons.items():
         if lines:
             header = [f"# {status} drafts ({len(lines)})", "", "| File | Candidate | Reasons |",

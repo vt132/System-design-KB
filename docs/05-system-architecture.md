@@ -90,7 +90,7 @@ The SQLite index is **never edited by hand** and is not committed. Builds are re
 | Batch API | All bulk jobs go through Batch (discounted, asynchronous) |
 | Token limits per job | Input and output limits per task type |
 | Local token ledger | Reserves the worst-case cost before every call or batch and settles it with the real usage, so in-flight work counts. A request that got no answer (timeout, Ctrl-C) stays reserved, because it may be billed; only a proven refusal releases it. `kb ingest collect` looks up cut-off batches by name and frees them if the provider still doesn't list them after an hour. Stops at the monthly budget and at each queue's share (provider billing can lag). Default budget $0 (`KB_LLM_MONTHLY_BUDGET_USD`) |
-| Live price check | `kb ingest prices` compares `src/kbingest/llm/models.yaml` with Google's pricing page; spending is blocked unless that check passed within the last hour (D32) |
+| Live price check | `kb ingest prices` compares `src/kbingest/llm/models.yaml` with Google's pricing page; spending is blocked unless that check passed within the last hour, for the prices now in the file (D32). A batch is settled at the prices it was sent at |
 | Provider spend cap | Set a monthly cap below the credit amount (e.g. $9) as a second safety net |
 | Budget split | Steady state: update / promote / discover / triage = ~55 / 25 / 15 / 5 % (to be tuned). **Bootstrap (approved 2026-12-07): triage 60 / update 20 / promote 15 / discover 5 %**, set with `KB_LLM_SPLIT` |
 | Budget ceiling | $9/month (D32). The ledger refuses any budget above $9, so raising it is a reviewed code change. The AI Studio billing cap is a separate safety net |

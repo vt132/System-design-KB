@@ -79,6 +79,7 @@ Valid, in-scope results become `stub` entries. Even thousands of candidates cost
 As implemented (M6-3):
 - **Output:** the answer also carries `what_it_is` (2–4 sentences), which becomes the stub's only section.
 - **Deterministic fields:** links (homepage, repo), the `license` facet (SPDX ids from the harvested data that are in the vocab) and `maintenance` (from archive status and last activity) are filled in by code, never by the LLM (docs/08 L3).
+- **One draft per candidate and per id:** a draft is removed when its answer no longer passes the schema or a newer answer says out of scope. If two candidates would get the same entry id, the more important one keeps it and the other is quarantined.
 - **Checks on each draft:**
   - the category must exist and the id must not collide with an existing entry, else it is rejected;
   - tags must resolve to concepts, else they are dropped;

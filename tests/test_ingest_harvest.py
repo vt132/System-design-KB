@@ -275,6 +275,21 @@ def test_catalog_readme_spelling_fallback(con: sqlite3.Connection) -> None:
     assert err.value.status == 404
 
 
+def test_catalog_with_another_readme_format_fails(con: sqlite3.Connection) -> None:
+    """Its links aren't recognised: 0 items and "ok" would hide that the catalog is stale."""
+
+    def server(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200 if req.url.path.endswith("/README.rst") else 404, text="x")
+
+    source = ConceptSource(id="c", title="C", url="https://github.com/o/list", license="x",
+                           usage="reference")  # fmt: skip
+    with (
+        Fetcher(con, transport=httpx.MockTransport(server), sleep=lambda s: None) as f,
+        pytest.raises(FetchError, match="no Markdown README"),
+    ):
+        fetch_index(f, source)
+
+
 def test_catalog_harvester_run(con: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch) -> None:
     cat = ConceptSource(
         id="c", title="C", url="https://cat.example/p/", license="x", usage="reference"

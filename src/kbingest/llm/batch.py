@@ -18,7 +18,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
 from pydantic import BaseModel, ValidationError
@@ -231,8 +231,8 @@ def submit_batch(
     SubmissionUnknown if it may have taken it (see `resolve_submission`)."""
     if not items:
         raise ValueError("an empty batch")
-    client.price_guard(client.con, config.model)
     price = client.prices[config.model]
+    client.price_guard(client.con, config.model, price)
     requests, estimate = estimate_batch(price, config, prompt, items, gemini_schema(schema))
     reservation = client.ledger.reserve(
         config.queue, config.model, estimate, prompt_version=prompt.version, calls=len(items)
@@ -243,9 +243,10 @@ def submit_batch(
         batch_id = int(
             con.execute(
                 "INSERT INTO llm_batches (task, queue, model, prompt_version, ledger_id, state, "
-                "requests, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'submitting', ?, ?, ?)",
+                "requests, created_at, updated_at, prices) "
+                "VALUES (?, ?, ?, ?, ?, 'submitting', ?, ?, ?, ?)",
                 (task, config.queue, config.model, prompt.version, reservation, len(items), now,
-                 now),
+                 now, json.dumps(asdict(price))),
             ).lastrowid
             or 0
         )  # fmt: skip
@@ -328,13 +329,16 @@ def collect_batch[O: BaseModel](
     """None while the job runs. When it is done: every item's outcome, recorded and settled in
     one transaction, so an interrupted collect can simply be run again."""
     row = client.con.execute(
-        "SELECT job_name, task, queue, model, prompt_version, ledger_id, state "
+        "SELECT job_name, task, queue, model, prompt_version, ledger_id, state, prices "
         "FROM llm_batches WHERE id = ?",
         (batch_id,),
     ).fetchone()
     if row is None or row[6] != "submitted":
         raise ValueError(f"batch {batch_id} is not waiting for results")
-    job, task, queue, model, prompt_version, reservation, _ = row
+    job, task, queue, model, prompt_version, reservation, _, prices = row
+    price = Price(**json.loads(prices)) if prices else client.prices.get(model)
+    if price is None:
+        raise ValueError(f"batch {batch_id}: add {model} back to models.yaml to settle its cost")
     status = backend.status(job)
     if not status.done:
         client.con.execute(
@@ -349,7 +353,6 @@ def collect_batch[O: BaseModel](
         )
     }
     results = backend.results(job) if status.state in HAS_RESULTS else []
-    price = client.prices[model]
     config = TaskConfig.model_construct(queue=queue, model=model, batch=True, max_output_tokens=1)
     used = Usage(0, 0, 0)
     invalid = 0

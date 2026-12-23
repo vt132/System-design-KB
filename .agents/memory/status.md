@@ -30,7 +30,8 @@ _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't
 - **Repo:** `main` is protected (checks `check` + `docker`, 1 code-owner approval, linear history). Agents work on branches and commit; the maintainer pushes and merges.
 
 ## Open / blocked
-- **Licence vocab (maintainer):** no value for GPL-family "or later" / unspecified, EUPL-1.2, Commons Clause, Sustainable Use License, so 24 drafts have no licence facet and some stay in quarantine.
+- **Licence vocab (maintainer):** no value for ISC, 0BSD, GPL-family "or later" / unspecified, EUPL-1.2, Commons Clause, Sustainable Use License, so 24 drafts have no licence facet and some stay in quarantine.
+- **Homepage claims (not fixed, needs data):** a repo that is the only one naming a homepage joins a repo-less listing (e.g. Wikidata) of that homepage, and so gains its sources and age evidence. Count how many real candidates depend on such a link before adding a rule.
 - **LLM reviewer for quarantine:** proposed (advisor only vs. may release), undecided; needs a D33.
 - **Catalog config (vocab, maintainer):** `distsys-for-fun-and-profit`, `google-sre-books`, `awesome-scalability` and `awesome-system-design` index pages list chapters or sections, not items, so `harvest: manual` may fit better.
 - **Q5 public hosting:** undecided → blocks M4-6 (deploy workflow) and the hosted part of M4-7. Deploying needs `KB_API_KEYS` and the public host in `KB_ALLOWED_HOSTS`.
@@ -45,7 +46,7 @@ _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't
 4. Grow golden queries toward ~50 (scenario queries are weakest: MRR 0.71).
 
 ## In progress
-- PR #5 review (2026-12-23): six findings fixed on `feat/m6-licence-check` (cut-off batches, atomic collect, borrowed homepage reputation, prompt markers, split licences). Smaller findings are still open: grounding of numbers with units, ISC / PostgreSQL licence texts, stale or colliding drafts, `.env` parsing.
+- PR #5 review (2026-12-23): all findings fixed on `feat/m6-licence-check`. On the machine with the state DB, run `kb ingest licences --refresh` once: it re-reads the licence files with the new rules and rebuilds the drafts ($0). Expect some drafts to move to quarantine.
 
 ## Local environment note
 - The maintainer's machine is low on disk: don't install Python packages locally. Use ml-env for `python -m pytest` (core tests only; server tests need the extra); ruff, mypy, import-linter and server tests run via `sh scripts/ci-in-docker.sh`.

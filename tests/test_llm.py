@@ -206,29 +206,33 @@ class PageFetcher:
 
 
 def test_price_guard_blocks_unless_a_recent_check_matched(con: sqlite3.Connection) -> None:
-    price = "{input: 0.1, output: 0.4, batch_input: 0.05, batch_output: 0.2}"
-    models = load_models(f"checked: 2026-12-07\nsource: x\nmodels: {{m: {price}}}\ntasks: {{}}")
+    prices = "{input: 0.1, output: 0.4, batch_input: 0.05, batch_output: 0.2}"
+    models = load_models(f"checked: 2026-12-07\nsource: x\nmodels: {{m: {prices}}}\ntasks: {{}}")
+    price = models.price("m")
     with pytest.raises(PriceCheckRequired, match="never checked"):
-        require_current_prices(con, "m")
+        require_current_prices(con, "m", price)
     (r,) = check_prices(con, PageFetcher(PAGE.replace("$0.40", "$0.80")), models)  # type: ignore[arg-type]
     assert not r.ok and "differ" in (r.error or "")
     with pytest.raises(PriceCheckRequired, match="failed"):
-        require_current_prices(con, "m")
+        require_current_prices(con, "m", price)
     check_prices(con, PageFetcher(OSError("offline")), models)  # type: ignore[arg-type]
     with pytest.raises(PriceCheckRequired, match="fetch failed"):
-        require_current_prices(con, "m")
+        require_current_prices(con, "m", price)
     check_prices(con, PageFetcher(PAGE), models)  # type: ignore[arg-type]
-    require_current_prices(con, "m")
+    require_current_prices(con, "m", price)
     later = lambda: dt.datetime.now(dt.UTC) + dt.timedelta(minutes=61)  # noqa: E731
     with pytest.raises(PriceCheckRequired, match="older than"):
-        require_current_prices(con, "m", now=later)
+        require_current_prices(con, "m", price, now=later)
+    mistyped = Price(input=0.1, output=0.4, batch_input=0.05, batch_output=0.02)
+    with pytest.raises(PriceCheckRequired, match="changed since"):
+        require_current_prices(con, "m", mistyped)
 
 
 # -------------------------------------------------------------------------------------- client
 
 
 def make_client(con: sqlite3.Connection, answers: list[str | Exception], budget: float = 1.0,
-                guard: Any = lambda con, model: None) -> tuple[LLMClient, FakeBackend]:  # fmt: skip
+                guard: Any = lambda *a: None) -> tuple[LLMClient, FakeBackend]:  # fmt: skip
     backend = FakeBackend(answers, usage=lambda req, text: Usage(1000, 200, thought_tokens=50))
     return LLMClient(backend, ledger(con, budget), con, {"m": LITE}, price_guard=guard), backend
 
@@ -284,7 +288,7 @@ def test_failures_before_an_answer_spend_nothing(con: sqlite3.Connection) -> Non
         call(broke)
     assert backend.requests == [], "nothing is sent when the budget says no"
 
-    def no_check(con: sqlite3.Connection, model: str) -> None:
+    def no_check(con: sqlite3.Connection, model: str, price: Price) -> None:
         raise PriceCheckRequired(model)
 
     blocked, backend = make_client(con, [OK], guard=no_check)
@@ -339,7 +343,7 @@ def test_llm_check_flags_thinking_over_budget(con: sqlite3.Connection) -> None:
 
     answers: list[str | Exception] = ['{"ok": true, "word": "queue"}', ValueError("bad budget")]
     backend = FakeBackend(answers, usage=lambda req, text: Usage(50, 10, thought_tokens=70))
-    client = LLMClient(backend, ledger(con, 1.0), con, {"m": LITE}, price_guard=lambda c, m: None)
+    client = LLMClient(backend, ledger(con, 1.0), con, {"m": LITE}, price_guard=lambda *a: None)
     triage = TaskConfig(queue="triage", model="m", batch=True, max_output_tokens=300,
                         thinking_budget=16)  # fmt: skip
     a, b = run_llm_check(client, triage)
@@ -382,3 +386,11 @@ def test_gemini_batch_is_found_by_its_name(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(backend, "_client", type("C", (), {"batches": batches})())
     assert backend.find("kb-triage-11-20261207130000") == "batches/b"
     assert backend.find("kb-triage-1") is None, "a prefix is another batch"
+
+
+def test_a_long_category_hint_does_not_cost_the_answer() -> None:
+    answer = {"in_scope": True, "category": "data/kv", "abstract": "A key-value store.",
+              "what_it_is": "It keeps values in memory.", "confidence": 0.9,
+              "proposed_new_category": "c" * 121}  # fmt: skip
+    hint = TriageOutput.model_validate(answer).proposed_new_category
+    assert hint is not None and len(hint) == 120 and hint.endswith("…")
