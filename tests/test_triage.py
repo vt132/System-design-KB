@@ -75,6 +75,10 @@ def seed(con: sqlite3.Connection) -> None:
     for slug, name, importance, in_kb, sources, lic, pushed in rows:
         repo = f"https://github.com/o/{slug}"
         con.execute(
+            "INSERT INTO licence_files VALUES (?, 'MIT', ?, 'x')",
+            (f"o/{slug}", json.dumps({"LICENSE": "MIT License"})),
+        )
+        con.execute(
             "INSERT INTO candidates VALUES (?, ?, ?, ?, NULL, ?, ?, '[]', NULL, NULL, ?, ?, 'x')",
             (
                 f"gh:o/{slug}",
@@ -148,7 +152,11 @@ def test_triage_batch_to_drafts(tmp_path: Path, mini_kb: Path) -> None:
     assert memq.status == "draft", memq.reasons  # also passed `kb validate` on a KB copy
     front = yaml.safe_load(memq.text.split("---\n")[1])
     assert front["tags"] == ["cache-aside", "idempotency"], "alias mapped to its id, deduplicated"
-    assert front["facets"] == {"license": ["MIT"], "maintenance": "active"}
+    assert front["facets"] == {
+        "license": ["MIT"],
+        "license_class": ["open_source"],
+        "maintenance": "active",
+    }
     assert front["links"] == {
         "homepage": "https://memq.example",
         "repo": "https://github.com/o/memq",
@@ -345,6 +353,41 @@ def test_readme_is_found_in_other_formats(tmp_path: Path) -> None:
     con = connect(tmp_path / "s.sqlite")
     with Fetcher(con, transport=httpx.MockTransport(server), sleep=lambda s: None) as f:
         assert fetch_readme(f, "https://github.com/elastic/elasticsearch") == "= Elasticsearch"
+
+
+def test_licence_comes_from_the_projects_own_files(tmp_path: Path, mini_kb: Path) -> None:
+    from kbingest.llm.batch import BatchOutcome
+
+    con = connect(tmp_path / "state.sqlite")
+    seed(con)
+
+    def draft() -> Draft:
+        o = BatchOutcome("gh:o/memq", TriageOutput.model_validate_json(ANSWERS["MemQ"]), None,
+                         None, (), READMES["memq"])  # fmt: skip
+        (d,) = drafts_from_outcomes(con, [o], mini_kb, now=NOW)
+        return d
+
+    # The registry's wrong licence is replaced by what the repository says.
+    con.execute("UPDATE mentions SET license = 'Apache-2.0' WHERE source_key = 'memq'")
+    assert draft().status == "draft" and "- MIT" in draft().text
+    con.execute("DELETE FROM licence_files")
+    assert draft().status == "quarantined" and "not checked" in draft().reasons[-1]
+
+
+def test_a_repo_already_in_the_kb_is_rejected(tmp_path: Path, mini_kb: Path) -> None:
+    """prisma/orm came back as a draft named "orm" after Prisma had been added by hand."""
+    from kbingest.checks.grounding import load_denylist
+    from kbingest.checks.identity import Reference
+    from kbingest.llm.workers.triage import Candidate, References, apply_checks
+
+    c = Candidate("gh:prisma/orm", "orm", "https://github.com/prisma/orm", None, None, 1.0,
+                  ["github"], [])  # fmt: skip
+    kb = [Reference("KB entry prisma", ("prisma",), "prisma/orm")]
+    out = apply_checks(Draft(c.key, "orm", "data/orm", "", "draft", []), c, Facts(),
+                       TriageOutput.model_validate_json(ANSWERS["MemQ"]), readme="",
+                       references=References(kb, []), denylist=load_denylist(),
+                       now=NOW)  # fmt: skip
+    assert (out.status, out.reasons) == ("rejected", ["already in: KB entry prisma"])
 
 
 def test_small_helpers() -> None:

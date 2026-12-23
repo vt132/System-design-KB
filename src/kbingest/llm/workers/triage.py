@@ -32,6 +32,7 @@ from kbcore.query import normalise_term
 from kbcore.validate import validate_kb
 from kbcore.validate.serve_safe import HIDDEN, HTML, INSTRUCTIONS, MARKETING, URL
 from kbcore.vocab import Vocab, load_vocab
+from kbingest.checks import licence_files
 from kbingest.checks.grounding import (
     Denylist,
     denylisted_links,
@@ -46,7 +47,7 @@ from kbingest.checks.identity import (
     repo_path,
     slug_only_name,
 )
-from kbingest.checks.licences import licence_facet, normalise
+from kbingest.checks.licences import OSI_APPROVED, family, licence_facet, normalise
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import flag_injection, sanitize_markdown
 from kbingest.harvest.base import (
@@ -56,7 +57,7 @@ from kbingest.harvest.base import (
     github_repo,
     readme_urls,
 )
-from kbingest.llm.batch import BatchItem, BatchOutcome
+from kbingest.llm.batch import BatchItem, BatchOutcome, revalidate_batch
 from kbingest.llm.schemas import TriageOutput
 from kbingest.state import utcnow
 
@@ -89,6 +90,8 @@ class Facts:
     archived: bool = False
     license_by_source: dict[str, set[str]] = field(default_factory=dict)
     created: dt.datetime | None = None
+    licence_verified: bool = False  # read from the project's own licence files
+    licence_problems: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -176,6 +179,23 @@ def facts_for(con: sqlite3.Connection, c: Candidate) -> Facts:
     )
 
 
+def verify_licence(con: sqlite3.Connection, c: Candidate, f: Facts) -> Facts:
+    """Replace registry licence data with what the project's own files say, when that is clear;
+    otherwise record why a person has to look."""
+    stored = licence_files.load(con, repo_path(c.repo_url))
+    if stored is None:
+        return replace(f, licence_problems=["licence files not checked: run `kb ingest licences`"])
+    result = licence_files.assess(stored, cached_readme(con, c.repo_url) or "")
+    if not result.verified:
+        return replace(f, licence_problems=result.problems)
+    return replace(
+        f,
+        licenses=result.licences,
+        license_by_source={"repository": set(result.licences)},
+        licence_verified=True,
+    )
+
+
 # ------------------------------------------------------------------------------- prompt input
 
 
@@ -226,12 +246,19 @@ def cached_excerpt(
     con: sqlite3.Connection, repo_url: str | None, names: Iterable[str] = README_NAMES
 ) -> str | None:
     """The README excerpt rebuilt offline from the fetch cache (None if never fetched)."""
+    text = cached_readme(con, repo_url, names)
+    return None if text is None else excerpt_of(text, repo_url)
+
+
+def cached_readme(
+    con: sqlite3.Connection, repo_url: str | None, names: Iterable[str] = README_NAMES
+) -> str | None:
     for url in readme_urls(repo_url, names):
         row = con.execute(
             "SELECT body FROM fetch_cache WHERE url = ? AND status = 200", (url,)
         ).fetchone()
         if row:
-            return excerpt_of(bytes(row[0]).decode("utf-8", errors="replace"), repo_url)
+            return bytes(row[0]).decode("utf-8", errors="replace")
     return None
 
 
@@ -365,6 +392,9 @@ def make_draft(
         licence = licence_facet(f.licenses, allowed["license"].values)
         if licence.values:
             facets["license"] = licence.values
+        if f.licence_verified and "license_class" in allowed:
+            osi = all(family(x) in OSI_APPROVED for x in f.licenses)
+            facets["license_class"] = ["open_source" if osi else "source_available"]
         if licence.unknown:
             flag("quarantined", f"L3: licence not in the vocabulary: {', '.join(licence.unknown)}")
         if licence.ambiguous:
@@ -476,11 +506,15 @@ def apply_checks(
     """L3 grounding and L4 identity checks; any finding quarantines the draft."""
     if draft.status == "rejected":
         return draft
+    repo = repo_path(c.repo_url)
+    if same := next((r.label for r in references.kb if repo and r.repo == repo), None):
+        return replace(draft, status="rejected", reasons=[*draft.reasons, f"already in: {same}"])
     sources = [readme or "", json.dumps(candidate_data(c, f), ensure_ascii=False)]
     generated = "\n".join([out.abstract or "", out.what_it_is or ""])
     found = [f"L3: {r}" for r in unsupported_claims(generated, sources, f.licenses)]
     if len((readme or "").strip()) < MIN_SOURCE_CHARS:
         found.append("L3: the model had no README, so the text is ungrounded")
+    found += [f"L3: {p}" for p in f.licence_problems]
     if (disagreement := licence_disagreement(f.license_by_source)) is not None:
         found.append(f"L3: {disagreement}")
     found += [f"L3: {r}" for r in denylisted_links(draft_links(c), denylist)]
@@ -572,7 +606,7 @@ def drafts_from_outcomes(
         c = load_candidate(con, o.subject)
         if o.output is None or c is None or _superseded(con, o):
             continue
-        facts = facts_for(con, c)
+        facts = verify_licence(con, c, facts_for(con, c))
         # Batch 1 predates stored source texts; it only looked for Markdown READMEs.
         source = o.source_text
         if source is None:
@@ -637,3 +671,19 @@ def export_drafts(
                 "\n".join(header + lines) + "\n", encoding="utf-8", newline="\n"
             )
     return counts
+
+
+def reprocess(con: sqlite3.Connection, batch_id: int, kb_root: Path) -> tuple[int, list[Draft]]:
+    """Re-check a collected batch's stored answers and rebuild its drafts ($0, offline).
+    Returns (valid answers, drafts)."""
+    outcomes = revalidate_batch(con, batch_id, TriageOutput)
+    return sum(o.output is not None for o in outcomes), drafts_from_outcomes(con, outcomes, kb_root)
+
+
+def collected_batches(con: sqlite3.Connection) -> list[int]:
+    return [
+        r[0]
+        for r in con.execute(
+            "SELECT id FROM llm_batches WHERE task = ? AND state = 'collected' ORDER BY id", (TASK,)
+        )
+    ]

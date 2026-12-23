@@ -62,6 +62,7 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
 **For new stubs (M6-4, `kbingest/checks/`):** every finding below sends the draft to quarantine; nothing is rewritten.
 - **L3:**
   - licence and maintenance come from structured sources, never from the LLM;
+  - **licence files (`kb ingest licences`, 2026-12-23):** each project's own licence files are read from its repository and replace the registry data when they are plain and fully recognised. Split editions, restricted terms, unrecognised or missing files, and any open-source result that GitHub doesn't independently confirm, quarantine the draft; so does a licence that was never checked;
   - if the sources disagree on the licence, the draft is quarantined;
   - a licence term the vocabulary doesn't know (e.g. Commons Clause) quarantines the draft; it is never dropped silently;
   - `GPL-3.0` and similar ids don't say "only" or "or later", so the licence facet is left out unless another source gives the exact variant;

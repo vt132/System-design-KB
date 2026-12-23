@@ -1,7 +1,8 @@
 """Entry point for the `kb` command.
 
 Subcommands: version, validate, build, eval, serve, keygen, ingest (harvest, score, report, prices,
-llm-check, triage, collect, reprocess, drafts).
+llm-check, triage, collect, licences, reprocess,
+drafts).
 """
 
 import dataclasses
@@ -531,6 +532,17 @@ def ingest_drafts(
     con.close()
 
 
+def _rebuild(con: Any, ids: list[int], kb: Path) -> None:
+    from collections import Counter
+
+    from kbingest.llm.workers.triage import reprocess
+
+    for batch_id in ids:
+        valid, drafts = reprocess(con, batch_id, kb)
+        counts = dict(Counter(d.status for d in drafts))
+        typer.echo(f"batch {batch_id}: {valid} valid answers -> drafts {counts}")
+
+
 @ingest_app.command("reprocess")
 def ingest_reprocess(
     batch: Annotated[
@@ -539,26 +551,42 @@ def ingest_reprocess(
     state: StateOption = DEFAULT_STATE,
     kb: KbOption = Path("kb"),
 ) -> None:
-    """Re-check stored triage answers with the current schema and rebuild their drafts.
+    """Re-check stored triage answers with the current rules and rebuild their drafts.
     No LLM call and no API key: use it after a schema or check fix."""
-    from collections import Counter
-
-    from kbingest.llm.batch import revalidate_batch
-    from kbingest.llm.schemas import TriageOutput
-    from kbingest.llm.workers.triage import drafts_from_outcomes
+    from kbingest.llm.workers.triage import collected_batches
     from kbingest.state import connect
 
     con = connect(state)
-    ids = [batch] if batch is not None else [r[0] for r in con.execute(
-        "SELECT id FROM llm_batches WHERE task = 'triage' AND state = 'collected' ORDER BY id"
-    )]  # fmt: skip
-    for batch_id in ids:
-        outcomes = revalidate_batch(con, batch_id, TriageOutput)
-        valid = [o for o in outcomes if o.output]
-        in_scope = [o for o in valid if o.output and o.output.in_scope]
-        drafts = drafts_from_outcomes(con, outcomes, kb)
-        typer.echo(
-            f"batch {batch_id}: {len(outcomes)} answers, {len(valid)} valid, "
-            f"{len(in_scope)} in scope -> drafts {dict(Counter(d.status for d in drafts))}"
-        )
+    _rebuild(con, [batch] if batch is not None else collected_batches(con), kb)
+    con.close()
+
+
+@ingest_app.command("licences")
+def ingest_licences(
+    refresh: Annotated[
+        bool, typer.Option("--refresh", help="Read every draft's files again, not only new ones.")
+    ] = False,
+    state: StateOption = DEFAULT_STATE,
+    kb: KbOption = Path("kb"),
+) -> None:
+    """Read each draft's licence files from its own repository, then rebuild the drafts
+    ($0, no LLM; needs GITHUB_TOKEN). A draft stays in quarantine until this has run."""
+    from kbingest.checks import licence_files
+    from kbingest.checks.identity import repo_path
+    from kbingest.fetch.client import Fetcher
+    from kbingest.llm.workers.triage import collected_batches
+    from kbingest.state import connect
+
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        typer.echo("GITHUB_TOKEN is missing (put it in .env)", err=True)
+        raise typer.Exit(code=2)
+    con = connect(state)
+    rows = con.execute("SELECT c.repo_url FROM drafts d JOIN candidates c ON c.key = d.subject")
+    repos = [r for (url,) in rows if (r := repo_path(url))]
+    todo = [r for r in repos if refresh or licence_files.load(con, r) is None]
+    with Fetcher(con) as fetcher:
+        stored = licence_files.fetch(con, fetcher, token, todo)
+    typer.echo(f"read the licence files of {stored} of {len(todo)} repositories")
+    _rebuild(con, collected_batches(con), kb)
     con.close()
