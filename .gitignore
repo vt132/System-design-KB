@@ -5,6 +5,7 @@
 *.pem
 *.key
 secrets/
+!kb/components/identity/secrets/
 
 # Personal agent files (shared rules live in AGENTS.md)
 CLAUDE.local.md
