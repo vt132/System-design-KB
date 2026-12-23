@@ -3,8 +3,8 @@
 - Lookalikes (T3): a name very close to, or equal to, the name of an existing entry or a more
   important candidate with a different repo; the same repo name under another owner; a README
   nearly identical to theirs.
-- Evidence: at least two independent sources, and older than 12 months unless an established
-  registry (CNCF landscape or Wikidata) lists it.
+- Evidence: at least two independent sources (not required of well-known projects), and older
+  than 12 months unless an established registry (CNCF landscape or Wikidata) lists it.
 Anomaly rules for *changes* (licence or maintenance flips, link-domain changes, diff size,
 source-count spikes) apply to updates of existing entries (M7) and to M6-5 risk classes.
 Every finding is a reason to quarantine.
@@ -13,6 +13,7 @@ Every finding is a reason to quarantine.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -30,6 +31,10 @@ MIN_README_CHARS = 200  # shorter READMEs are too generic to compare
 MIN_NAME_CHARS = 4
 MIN_AGE_DAYS = 365
 ESTABLISHED_SOURCES = frozenset({"cncf", "wikidata"})
+# Well-known projects may have a single source (maintainer, 2026-12-23). Both are required: stars
+# can be bought and repos renamed, but years of history are harder to fake.
+WELL_KNOWN_STARS = 25_000
+WELL_KNOWN_DAYS = 5 * 365
 
 
 def repo_path(url: str | None) -> str | None:
@@ -93,11 +98,33 @@ def _close(a: str, b: str) -> bool:
     return min(len(a), len(b)) >= LONG_NAME_CHARS and fuzz.ratio(a, b) >= SIMILAR_NAME
 
 
-def evidence(sources: Iterable[str], created: dt.datetime | None, now: dt.datetime) -> list[str]:
+def well_known(stars: int | None, created: dt.datetime | None, now: dt.datetime) -> bool:
+    if stars is None or created is None:
+        return False
+    return stars >= WELL_KNOWN_STARS and (now - created).days >= WELL_KNOWN_DAYS
+
+
+def slug_only_name(name: str, sources: Iterable[str], texts: Iterable[str]) -> str | None:
+    """GitHub names are repo slugs (prisma/orm -> "orm"). With no other source for the name, the
+    generated text must open with it; otherwise the entry would be filed under a wrong name."""
+    if set(sources) != {"github"}:
+        return None
+    wanted = re.sub(r"[^a-z0-9]", "", name.lower())
+    if any(re.sub(r"[^a-z0-9]", "", t.lower()).startswith(wanted) for t in texts):
+        return None
+    return f"name {name!r} is only a repo name; the text calls it something else"
+
+
+def evidence(
+    sources: Iterable[str],
+    created: dt.datetime | None,
+    now: dt.datetime,
+    stars: int | None = None,
+) -> list[str]:
     distinct = sorted(set(sources))
     established = bool(ESTABLISHED_SOURCES & set(distinct))
     found = []
-    if len(distinct) < 2:
+    if len(distinct) < 2 and not well_known(stars, created, now):
         found.append(f"only one source ({', '.join(distinct) or 'none'})")
     if created is not None and (now - created).days < MIN_AGE_DAYS and not established:
         found.append(

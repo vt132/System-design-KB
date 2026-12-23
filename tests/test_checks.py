@@ -96,6 +96,24 @@ def test_evidence() -> None:
     assert evidence(["github", "cncf"], young, NOW) == [], "an established registry lists it"
 
 
+def test_well_known_projects_need_only_one_source() -> None:
+    single = ["only one source (github)"]
+    old, recent = dt.datetime(2015, 12, 21, tzinfo=dt.UTC), dt.datetime(2023, 7, 19, tzinfo=dt.UTC)
+    assert evidence(["github"], old, NOW, stars=111_060) == [], "frp"
+    assert evidence(["github"], recent, NOW, stars=58_623) == single, "serviette: a renamed repo"
+    assert evidence(["github"], old, NOW, stars=900) == single
+    assert evidence(["github"], None, NOW, stars=212_357) == single, "age unknown"
+
+
+def test_repo_slug_is_not_accepted_as_a_product_name() -> None:
+    from kbingest.checks.identity import slug_only_name
+
+    prisma = ["Prisma is an ORM for Node.js.", "Prisma is a library."]
+    assert slug_only_name("orm", ["github"], prisma), "prisma/orm must not be filed as 'orm'"
+    assert slug_only_name("orm", ["github", "wikidata"], prisma) is None
+    assert slug_only_name("uptime-kuma", ["github"], ["Uptime Kuma is a monitor."]) is None
+
+
 # ------------------------------------------------------------------------- applied to drafts
 
 CANDIDATE = Candidate("gh:o/memq", "MemQ", "https://github.com/o/memq", "https://memq.example",
@@ -154,11 +172,14 @@ def test_licence_normalisation() -> None:
     assert normalise(["GPL-3.0", f"GPL-3.0-only;{genid}", "AGPL-3.0+"]) == {
         "GPL-3.0-only", "AGPL-3.0-or-later"
     }  # fmt: skip
+    assert normalise(["GPL-3.0"]) == {"GPL-3.0"}, "GitHub doesn't say only / or-later"
+    assert normalise(["⊘ Proprietary"]) == {"proprietary"}, "used to be dropped"
     # the Neo4j case from the first batch: same licence written two ways is not a disagreement
     assert (
         licence_disagreement({"github": {"GPL-3.0"}, "wikidata": {"GPL-3.0-only", genid}}) is None
     )
     assert any_osi(["Apache-2.0"]) and not any_osi(["BUSL-1.1", "SSPL-1.0"])
+    assert any_osi(["AGPL-3.0"]) and not any_osi(["Apache-2.0;Commons-Clause"])
 
 
 def test_open_source_claim_is_supported_by_an_osi_licence() -> None:

@@ -39,17 +39,30 @@ from kbingest.checks.grounding import (
     load_denylist,
     unsupported_claims,
 )
-from kbingest.checks.identity import Reference, evidence, lookalikes, repo_path
-from kbingest.checks.licences import normalise
+from kbingest.checks.identity import (
+    Reference,
+    evidence,
+    lookalikes,
+    repo_path,
+    slug_only_name,
+)
+from kbingest.checks.licences import licence_facet, normalise
 from kbingest.fetch.client import Fetcher, FetchError
 from kbingest.fetch.sanitize import flag_injection, sanitize_markdown
-from kbingest.harvest.base import fetch_readme, github_repo, readme_urls
+from kbingest.harvest.base import (
+    MARKDOWN_READMES,
+    README_NAMES,
+    fetch_readme,
+    github_repo,
+    readme_urls,
+)
 from kbingest.llm.batch import BatchItem, BatchOutcome
 from kbingest.llm.schemas import TriageOutput
 from kbingest.state import utcnow
 
 TASK = "triage"
 README_CHARS = 4000
+MIN_SOURCE_CHARS = 200  # less than this is no source text: the model would write from memory
 MIN_CONFIDENCE = 0.5  # below this a draft is quarantined (to be tuned from real outputs, D24)
 ACTIVE_DAYS, INACTIVE_DAYS = 183, 548  # maintenance facet rules (kb/vocab/facets/_shared.yaml)
 
@@ -189,17 +202,17 @@ def prompt_context(kb_root: Path, vocab: Vocab) -> PromptContext:
 
 
 def readme_excerpt(fetcher: Fetcher, c: Candidate) -> tuple[str, tuple[str, ...]]:
-    """(sanitized start of the README, injection phrases in that excerpt). Only the excerpt is
+    """(sanitized start of the README or "", injection phrases in that excerpt). Only the excerpt is
     sent to the LLM, so only the excerpt is checked: text the model never reads can't steer it
     (8 of 12 flags in the first 200 READMEs were beyond the excerpt)."""
     if not github_repo(c.repo_url):
-        return "(no README: not a GitHub project)", ()
+        return "", ()
     try:
         text = fetch_readme(fetcher, c.repo_url)
-    except FetchError as exc:
-        return f"(README not available: HTTP {exc.status})", ()
+    except FetchError:
+        return "", ()
     if text is None:
-        return "(no README found)", ()
+        return "", ()
     excerpt = excerpt_of(text, c.repo_url)
     return excerpt, flag_injection(excerpt)
 
@@ -209,9 +222,11 @@ def excerpt_of(readme: str, repo_url: str | None) -> str:
     return sanitize_markdown(readme, github_repo(repo_url)).text[:README_CHARS]
 
 
-def cached_excerpt(con: sqlite3.Connection, repo_url: str | None) -> str | None:
+def cached_excerpt(
+    con: sqlite3.Connection, repo_url: str | None, names: Iterable[str] = README_NAMES
+) -> str | None:
     """The README excerpt rebuilt offline from the fetch cache (None if never fetched)."""
-    for url in readme_urls(repo_url):
+    for url in readme_urls(repo_url, names):
         row = con.execute(
             "SELECT body FROM fetch_cache WHERE url = ? AND status = 200", (url,)
         ).fetchone()
@@ -246,9 +261,9 @@ def build_items(
             "categories": ctx.categories,
             "concepts": ctx.concepts,
             "candidate": json.dumps(data, ensure_ascii=False, indent=1),
-            "readme": readme,
+            "readme": readme or "(no README available)",
         }
-        items.append(BatchItem(c.key, values, suspicious))
+        items.append(BatchItem(c.key, values, suspicious, source_text=readme))
     return items
 
 
@@ -347,9 +362,16 @@ def make_draft(
     facets: dict[str, Any] = {}
     allowed = vocab.facets_for(out.category) if status != "rejected" else {}
     if "license" in allowed:
-        licenses = [x for x in f.licenses if x in allowed["license"].values]
-        if licenses:
-            facets["license"] = licenses
+        licence = licence_facet(f.licenses, allowed["license"].values)
+        if licence.values:
+            facets["license"] = licence.values
+        if licence.unknown:
+            flag("quarantined", f"L3: licence not in the vocabulary: {', '.join(licence.unknown)}")
+        if licence.ambiguous:
+            reasons.append(
+                f"licence facet left out: {', '.join(licence.ambiguous)} has no exact match in "
+                "the vocabulary (only / or-later)"
+            )
     state = maintenance(f, now)
     if state and "maintenance" in allowed and state in allowed["maintenance"].values:
         facets["maintenance"] = state
@@ -457,13 +479,19 @@ def apply_checks(
     sources = [readme or "", json.dumps(candidate_data(c, f), ensure_ascii=False)]
     generated = "\n".join([out.abstract or "", out.what_it_is or ""])
     found = [f"L3: {r}" for r in unsupported_claims(generated, sources, f.licenses)]
+    if len((readme or "").strip()) < MIN_SOURCE_CHARS:
+        found.append("L3: the model had no README, so the text is ungrounded")
     if (disagreement := licence_disagreement(f.license_by_source)) is not None:
         found.append(f"L3: {disagreement}")
     found += [f"L3: {r}" for r in denylisted_links(draft_links(c), denylist)]
     found += [
         f"L4: {r}" for r in lookalikes(c.name, c.repo_url, readme, references.for_candidate(c))
     ]
-    found += [f"L4: {r}" for r in evidence(c.sources, f.created, now)]
+    if name_problem := slug_only_name(
+        c.name, c.sources, [out.abstract or "", out.what_it_is or ""]
+    ):
+        found.append(f"L4: {name_problem}")
+    found += [f"L4: {r}" for r in evidence(c.sources, f.created, now, f.stars)]
     if not found:
         return draft
     return replace(draft, status="quarantined", reasons=draft.reasons + found)
@@ -518,6 +546,15 @@ def store_drafts(con: sqlite3.Connection, drafts: Iterable[Draft]) -> None:
     )
 
 
+def _superseded(con: sqlite3.Connection, o: BatchOutcome[TriageOutput]) -> bool:
+    """A newer valid answer exists: reprocessing an old batch must not bring the old one back."""
+    row = con.execute(
+        "SELECT 1 FROM llm_outputs WHERE task = ? AND subject = ? AND valid = 1 AND id > ?",
+        (TASK, o.subject, o.output_id),
+    ).fetchone()
+    return row is not None
+
+
 def drafts_from_outcomes(
     con: sqlite3.Connection,
     outcomes: list[BatchOutcome[TriageOutput]],
@@ -533,9 +570,13 @@ def drafts_from_outcomes(
     drafts = []
     for o in outcomes:
         c = load_candidate(con, o.subject)
-        if o.output is None or c is None:
+        if o.output is None or c is None or _superseded(con, o):
             continue
         facts = facts_for(con, c)
+        # Batch 1 predates stored source texts; it only looked for Markdown READMEs.
+        source = o.source_text
+        if source is None:
+            source = cached_excerpt(con, c.repo_url, MARKDOWN_READMES)
         draft = make_draft(
             c,
             facts,
@@ -554,7 +595,7 @@ def drafts_from_outcomes(
                     c,
                     facts,
                     o.output,
-                    readme=cached_excerpt(con, c.repo_url),
+                    readme=source,
                     references=references,
                     denylist=denylist,
                     now=now,

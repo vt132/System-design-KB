@@ -37,7 +37,7 @@ def fetch_index(fetcher: Fetcher, source: ConceptSource) -> tuple[str, bool]:
     if github_repo(source.url):
         text = fetch_readme(fetcher, source.url)
         if text is None:
-            raise FetchError(source.url, "no README (tried README.md, readme.md, Readme.md)", 404)
+            raise FetchError(source.url, "no README found", 404)
         return text, True
     return fetcher.get(source.url).text, False
 

@@ -18,7 +18,7 @@ from importlib import resources
 
 import yaml
 
-from kbingest.checks.licences import any_osi, normalise
+from kbingest.checks.licences import any_osi, family, normalise
 from kbingest.harvest.base import host_of
 
 # Digit groups such as 3, 2.0, 10,000. A digit inside a word (S3, k8s) is not matched.
@@ -80,8 +80,8 @@ def licence_disagreement(by_source: Mapping[str, set[str]]) -> str | None:
     stated = {s: norm for s, lic in by_source.items() if (norm := normalise(lic))}
     if len(stated) < 2:
         return None
-    common = set.intersection(*stated.values())
-    if common:
+    # GPL-3.0 (ambiguous) and GPL-3.0-only are not a conflict: compare families
+    if set.intersection(*({family(x) for x in lic} for lic in stated.values())):
         return None
     detail = "; ".join(f"{s}: {', '.join(sorted(v))}" for s, v in sorted(stated.items()))
     return f"licence sources disagree ({detail})"

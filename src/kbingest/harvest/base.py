@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -47,17 +47,26 @@ def homepage_id(url: str | None) -> str | None:
     return host + path
 
 
-# raw.githubusercontent.com is case-sensitive, and some repos use readme.md.
-README_NAMES = ("README.md", "readme.md", "Readme.md")
+# raw.githubusercontent.com is case-sensitive, and not every README is Markdown.
+MARKDOWN_READMES = ("README.md", "readme.md", "Readme.md")
+README_NAMES = (
+    *MARKDOWN_READMES,
+    "README.rst",
+    "README.adoc",
+    "README.asciidoc",
+    "README.markdown",
+    "README.txt",
+    "README",
+)
 
 
-def readme_urls(repo_url: str | None) -> list[str]:
+def readme_urls(repo_url: str | None, names: Iterable[str] = README_NAMES) -> list[str]:
     """Raw README URLs to try, in order, for a GitHub repo ([] for anything else)."""
     repo = github_repo(repo_url)
     if not repo:
         return []
     base = f"https://raw.githubusercontent.com/{repo.removeprefix('https://github.com/')}/HEAD/"
-    return [base + name for name in README_NAMES]
+    return [base + name for name in names]
 
 
 def fetch_readme(fetcher: Fetcher, repo_url: str | None) -> str | None:

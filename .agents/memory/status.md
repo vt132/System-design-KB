@@ -1,9 +1,9 @@
 # Status
 
-_Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't append a diary._
+_Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch collected ($0.13): after schema and licence fixes + `kb ingest reprocess` ($0) → 137 drafts, 17 quarantined, 1 rejected. Next: maintainer reviews the drafts (`kb ingest drafts`), verify batch schema enforcement with a tiny batch, then M6-5 (risk classes + PR).
+**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch ($0.13) → 132 drafts, 22 quarantined, 1 rejected after the quarantine review and fixes (2026-12-23). Next: maintainer re-sends the 8 projects that had no README (`kb ingest triage --redo …`), decides on an LLM quarantine reviewer and on new licence vocab values, then M6-5 (risk classes + PR).
 
 ## Done
 - **M6-0 to M6-2 (branch `feat/m6-llm-workers`, not pushed):**
@@ -30,6 +30,8 @@ _Last updated: 2026-12-07. Keep this under ~60 lines. Replace stale lines; don't
 - **Repo:** `main` is protected (checks `check` + `docker`, 1 code-owner approval, linear history). Agents work on branches and commit; the maintainer pushes and merges.
 
 ## Open / blocked
+- **Licence vocab (maintainer):** no value for GPL-family "or later" / unspecified, EUPL-1.2, Commons Clause, Sustainable Use License, so 24 drafts have no licence facet and some stay in quarantine.
+- **LLM reviewer for quarantine:** proposed (advisor only vs. may release), undecided; needs a D33.
 - **Catalog config (vocab, maintainer):** `distsys-for-fun-and-profit`, `google-sre-books`, `awesome-scalability` and `awesome-system-design` index pages list chapters or sections, not items, so `harvest: manual` may fit better.
 - **Q5 public hosting:** undecided → blocks M4-6 (deploy workflow) and the hosted part of M4-7. Deploying needs `KB_API_KEYS` and the public host in `KB_ALLOWED_HOSTS`.
 - **Self-sustaining cut:** the maintainer asked when the system becomes self-sustaining (answer: M7, plus parts of M8). A proposal to move watchers and the link monitor earlier is not written yet; it needs the maintainer's go-ahead.

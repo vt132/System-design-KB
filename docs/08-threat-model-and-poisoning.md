@@ -63,13 +63,18 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
 - **L3:**
   - licence and maintenance come from structured sources, never from the LLM;
   - if the sources disagree on the licence, the draft is quarantined;
+  - a licence term the vocabulary doesn't know (e.g. Commons Clause) quarantines the draft; it is never dropped silently;
+  - `GPL-3.0` and similar ids don't say "only" or "or later", so the licence facet is left out unless another source gives the exact variant;
+  - a draft written without a README (under 200 characters of source text) is quarantined as ungrounded. The text each request carried is stored, so later fetches can't ground it after the fact;
   - any number, version, licence name or "open source" claim in the generated text must appear in what the model was given (the README excerpt and the candidate data);
   - links may not use the domain denylist (`kbingest/checks/denylist.yaml`).
 - **L4:**
   - **name lookalikes:** the same name with a different repo; one edit away for names of 4 or more characters; ratio ≥ 88 for names of 8 or more;
   - **repo lookalikes:** the same repo name under another owner, but only when that repo name *is* the project's name;
   - **copied README:** ratio ≥ 90 against a README of a KB entry or a more important candidate;
-  - **evidence:** fewer than 2 sources, or younger than 12 months unless CNCF or Wikidata lists it.
+  - **evidence:** fewer than 2 sources, or younger than 12 months unless CNCF or Wikidata lists it;
+  - **well-known exemption (maintainer, 2026-12-23, per D25):** one source is enough for a project at least 5 years old with at least 25,000 stars. Both are required, because stars can be bought and repos renamed (T5). All other checks still apply;
+  - **repo slug as name:** if only GitHub names the project and the text calls it something else (`prisma/orm`), it is quarantined.
 - **Rules for changes** (licence or maintenance flips, link-domain changes, diff size, source spikes) apply to updates (M7) and to the risk classes (M6-5).
 - **Effect on the first 200 real candidates:** 22 quarantined by L3/L4 before any text checks. 15 of them were single-source, 4 had licence disagreements, and 2 were near-identical names of different real projects (accepted false alarms).
 

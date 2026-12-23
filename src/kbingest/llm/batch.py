@@ -142,6 +142,7 @@ class BatchItem:
     subject: str
     values: dict[str, str]
     suspicious: tuple[str, ...] = ()  # injection phrases flagged in the item's source data
+    source_text: str | None = None  # the README excerpt sent ("" = none), kept for grounding
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,7 @@ class BatchOutcome[O: BaseModel]:
     error: str | None
     output_id: int | None
     suspicious: tuple[str, ...]
+    source_text: str | None = None  # None: sent before source texts were stored
 
 
 def estimate_batch(
@@ -214,9 +216,10 @@ def submit_batch(
     )
     client.con.execute("UPDATE ledger SET ref = ? WHERE id = ?", (f"batch:{batch_id}", reservation))
     client.con.executemany(
-        "INSERT INTO llm_batch_items (batch_id, key, subject, suspicious) VALUES (?, ?, ?, ?)",
+        "INSERT INTO llm_batch_items (batch_id, key, subject, suspicious, source_text) "
+        "VALUES (?, ?, ?, ?, ?)",
         [
-            (batch_id, key, item.subject, json.dumps(list(item.suspicious)))
+            (batch_id, key, item.subject, json.dumps(list(item.suspicious)), item.source_text)
             for (key, _), item in zip(requests, items, strict=True)
         ],
     )
@@ -259,9 +262,10 @@ def collect_batch[O: BaseModel](
         )
         return None
     items = {
-        key: (subject, tuple(json.loads(sus)))
-        for key, subject, sus in client.con.execute(
-            "SELECT key, subject, suspicious FROM llm_batch_items WHERE batch_id = ?", (batch_id,)
+        key: (subject, tuple(json.loads(sus)), source)
+        for key, subject, sus, source in client.con.execute(
+            "SELECT key, subject, suspicious, source_text FROM llm_batch_items WHERE batch_id = ?",
+            (batch_id,),
         )
     }
     results = backend.results(job) if status.state in HAS_RESULTS else []
@@ -272,10 +276,10 @@ def collect_batch[O: BaseModel](
     for r in results:
         if r.key not in items or r.key in outcomes:
             continue  # not ours, or a duplicate
-        subject, suspicious = items[r.key]
+        subject, suspicious, source = items[r.key]
         if r.response is None:
             outcomes[r.key] = BatchOutcome(
-                subject, None, r.error or "no response", None, suspicious
+                subject, None, r.error or "no response", None, suspicious, source
             )
             continue
         u = r.response.usage
@@ -294,11 +298,11 @@ def collect_batch[O: BaseModel](
             schema=schema,
         )
         invalid += output is None
-        outcomes[r.key] = BatchOutcome(subject, output, error, output_id, suspicious)
-    for key, (subject, suspicious) in items.items():
+        outcomes[r.key] = BatchOutcome(subject, output, error, output_id, suspicious, source)
+    for key, (subject, suspicious, source) in items.items():
         if key not in outcomes:
             reason = status.error or f"no result ({status.state})"
-            outcomes[key] = BatchOutcome(subject, None, reason, None, suspicious)
+            outcomes[key] = BatchOutcome(subject, None, reason, None, suspicious, source)
     cost = client.prices[model].cost(used.input_tokens, used.billed_output_tokens, batch=True)
     client.ledger.settle(
         reservation,
@@ -325,10 +329,11 @@ def revalidate_batch[O: BaseModel](
     if row is None or row[1] != "collected":
         raise ValueError(f"batch {batch_id} has no collected results")
     reservation = row[0]
-    suspicious = {
-        subject: tuple(json.loads(sus))
-        for subject, sus in con.execute(
-            "SELECT subject, suspicious FROM llm_batch_items WHERE batch_id = ?", (batch_id,)
+    sent = {
+        subject: (tuple(json.loads(sus)), source)
+        for subject, sus, source in con.execute(
+            "SELECT subject, suspicious, source_text FROM llm_batch_items WHERE batch_id = ?",
+            (batch_id,),
         )
     }
     outcomes: list[BatchOutcome[O]] = []
@@ -354,7 +359,7 @@ def revalidate_batch[O: BaseModel](
         )
         invalid += output is None
         outcomes.append(
-            BatchOutcome(subject, output, error, output_id, suspicious.get(subject, ()))
+            BatchOutcome(subject, output, error, output_id, *sent.get(subject, ((), None)))
         )
     con.execute("UPDATE ledger SET invalid_outputs = ? WHERE id = ?", (invalid, reservation))
     return outcomes

@@ -377,6 +377,10 @@ def ingest_triage(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Gather and estimate the cost; send nothing.")
     ] = False,
+    redo: Annotated[
+        list[str] | None,
+        typer.Option("--redo", help="Send exactly these candidate keys again (repeatable)."),
+    ] = None,
     state: StateOption = DEFAULT_STATE,
     kb: KbOption = Path("kb"),
 ) -> None:
@@ -391,11 +395,24 @@ def ingest_triage(
     from kbingest.llm.pricing import PriceCheckRequired
     from kbingest.llm.prompts import load_prompt
     from kbingest.llm.schemas import TriageOutput
-    from kbingest.llm.workers.triage import build_items, prompt_context, select_candidates
+    from kbingest.llm.workers.triage import (
+        build_items,
+        load_candidate,
+        prompt_context,
+        select_candidates,
+    )
 
     con, models, ledger, client = _llm(state, need_key=not dry_run)
     config, prompt = models.tasks["triage"], load_prompt("triage")
-    candidates = select_candidates(con, limit, prompt.version)
+    if redo:
+        found = {key: load_candidate(con, key) for key in redo}
+        unknown = [key for key, c in found.items() if c is None]
+        if unknown:
+            typer.echo(f"unknown candidate key(s): {', '.join(unknown)}", err=True)
+            raise typer.Exit(code=2)
+        candidates = [c for c in found.values() if c is not None]
+    else:
+        candidates = select_candidates(con, limit, prompt.version)
     if not candidates:
         typer.echo("no candidates left to triage with this prompt version")
         return
@@ -411,8 +428,9 @@ def ingest_triage(
     flagged = sum(1 for i in items if i.suspicious)
     headroom = ledger.limit(config.queue) - ledger.spent(config.queue)
     typer.echo(
-        f"{len(items)} candidates ({flagged} with flagged source text), prompt {prompt.version}, "
-        f"model {config.model} (batch)\n"
+        f"{len(items)} candidates ({flagged} with flagged source text, "
+        f"{sum(not i.source_text for i in items)} without a README), "
+        f"prompt {prompt.version}, model {config.model} (batch)\n"
         f"expected cost ~${typical:.4f}; ledger reserves up to ${worst:.4f}; "
         f"{config.queue} queue headroom ${headroom:.4f} this month"
     )
