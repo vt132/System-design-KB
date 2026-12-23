@@ -3,17 +3,17 @@
 _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M6 started on branch `feat/m6-llm-workers`: M6-0 to M6-2 done, $0 spent. D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch ($0.13) → 132 drafts, 22 quarantined, 1 rejected after the quarantine review and fixes (2026-12-23). Quarantine reviewed by an agent at the maintainer's request: 16 stubs added on `content/quarantine-review-1` (checked against their sources by an agent, 11 corrected, then set to `reviewed: true` at the maintainer's request, 2026-12-23), 7 held (Cosmos, Fusio, Numa, PageIndex, Pi-hole, SearXNG, Serviette). The maintainer accepted the new eval baseline (Recall@5 96.97: holdout query q-sc-bg-jobs went from rank 5 to 6). Licence-file check built (`kb ingest licences`, branch `feat/m6-licence-check`): 112 drafts with a verified or safely omitted licence. Next: maintainer reviews drafts, then M6-5 (risk classes + PR).
+**M0–M5 done (M4-6 deploy blocked on Q5). M6-0 to M6-4 built, in PR #5 (branch `feat/m6-licence-check`). D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch ($0.13) → 132 drafts, 22 quarantined, 1 rejected after the quarantine review and fixes (2026-12-23). Quarantine reviewed by an agent at the maintainer's request: 16 stubs added (checked against their sources by an agent, 11 corrected, then set to `reviewed: true` at the maintainer's request, 2026-12-23), 7 held (Cosmos, Fusio, Numa, PageIndex, Pi-hole, SearXNG, Serviette). The maintainer accepted the new eval baseline (Recall@5 96.97: holdout query q-sc-bg-jobs went from rank 5 to 6). Licence-file check built (`kb ingest licences`): 112 drafts with a verified or safely omitted licence, counted before the PR #5 fixes, so expect fewer. Next: maintainer merges PR #5 and reviews drafts, then M6-5 (risk classes + PR).
 
 ## Done
-- **M6-0 to M6-2 (branch `feat/m6-llm-workers`, not pushed):**
+- **M6-0 to M6-2 (PR #5):**
   - spike → D32 (approved): Gemini paid key via the AI Pro credit, lowest tier `gemini-3.5-flash-lite`, Batch API, $9/month ceiling in code;
   - token ledger (reserve/settle, hard stop, default $0);
   - live price guard (`kb ingest prices`, 1-hour freshness);
   - `LLMClient` with Gemini and fake backends;
   - versioned triage prompt + `TriageOutput` schema;
   - CI installs the `[ingest]` extra.
-- **M5 (branch `feat/m5-ingestion`, not pushed):**
+- **M5 (merged, PR #4):**
   - state DB + migrations;
   - polite fetcher (ETag, per-host spacing, robots.txt, retries, size cap, generic UA);
   - L1 sanitizer;
@@ -40,9 +40,9 @@ _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't
 - Pin workflow actions to commit SHAs.
 
 ## Next steps (task IDs from docs/10)
-1. Maintainer: review/push `feat/m5-ingestion`; decide the catalog config (see Open).
+1. Maintainer: approve and merge PR #5, then refresh the licences (see In progress); decide the catalog config and licence vocab (see Open).
 2. Maintainer: connect Claude Code to the KB (M4 exit check); decide Q5 → M4-6/M4-7.
-3. M6: the maintainer keeps keys in `.env` (git-ignored; `kb` loads it; agents can't read it). Then: tiny test call, M6-3 (triage batch), M6-4 (grounding/identity checks), M6-5 (risk class + PR).
+3. M6: review the drafts, then M6-5 (risk class + PR) and M6-6 (cards). The maintainer keeps keys in `.env` (git-ignored; `kb` loads it; agents can't read it).
 4. Grow golden queries toward ~50 (scenario queries are weakest: MRR 0.71).
 
 ## In progress

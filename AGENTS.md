@@ -6,7 +6,7 @@ Instructions for any AI coding agent (Claude Code, Codex, Copilot, Cursor/Grok B
 
 A public knowledge base of system-design **components** (Postgres, Kafka, Stripe, …) and **concepts** (outbox, idempotency, event-driven, …), stored as Markdown in git and served to AI agents over MCP / REST / static files with **vectorless** search (tree + tags + SQLite FTS5 + facets). A Python pipeline grows it automatically within a ~$10/month LLM budget.
 
-**Current phase: design.** `docs/` is the spec. No Python packages exist yet. Check `.agents/memory/status.md` for what's in progress.
+**Current phase: building.** `docs/` is the spec. Core, serving and ingestion work (M0–M5); the LLM pipeline (M6) is partly built. Check `.agents/memory/status.md` for what's in progress.
 
 ## Start here (read only what your task needs)
 
@@ -61,7 +61,8 @@ uv run kb eval                                # retrieval evals -> build/metrics
 - **Render diagrams:** `python docs/diagrams/render.py` (needs Graphviz; see the `render-diagrams` skill).
 - **Local deployment (Docker):** `docker compose up --build -d`, then `curl http://127.0.0.1:8080/healthz`; stop with `docker compose down`. The image is read-only, non-root and bound to localhost (`Dockerfile`, `compose.yaml`).
 - **Serve:** `uv run kb serve` (HTTP: `/mcp`, `/api/v1`, `/raw`, `/llms.txt`) or `uv run kb serve --stdio` (MCP for a local agent). Settings come from `KB_*` environment variables (`.env.example`); `kb keygen <name>` creates an API key.
-- **Ingest ($0, no LLM):** `uv run --extra ingest kb ingest harvest [cncf|awesome-selfhosted|wikidata|github|catalogs]`, then `kb ingest score` and `kb ingest report`. After collecting a triage batch, `kb ingest licences` reads each draft's licence files (needs `GITHUB_TOKEN`). State lives in `.cache/ingest/state.sqlite` (gitignored). Wikidata needs `KB_INGEST_CONTACT`; GitHub needs `GITHUB_TOKEN`.
+- **Ingest ($0, no LLM):** `uv run --extra ingest kb ingest harvest [cncf|awesome-selfhosted|wikidata|github|catalogs]`, then `kb ingest score` and `kb ingest report`. State lives in `.cache/ingest/state.sqlite` (gitignored). Wikidata needs `KB_INGEST_CONTACT`; GitHub needs `GITHUB_TOKEN`.
+- **Triage with the LLM (costs money, ask the maintainer first):** `kb ingest prices` (needed within the last hour), `kb ingest triage --limit N --dry-run`, the same without `--dry-run`, then `kb ingest collect`. After that, at $0: `kb ingest licences` (reads each draft's licence files, needs `GITHUB_TOKEN`) and `kb ingest drafts --out <folder>`. Needs `GEMINI_API_KEY` and `KB_LLM_MONTHLY_BUDGET_USD` (`.env.example`).
 - **Regenerate `uv.lock` without installing uv:** see `.agents/memory/learnings.md` (runs uv in a throwaway container). Commit `uv.lock` with any dependency change, because CI uses `uv sync --locked`.
 
 ## Ground rules
@@ -96,7 +97,7 @@ uv run kb eval                                # retrieval evals -> build/metrics
 - Anything that spends LLM budget or changes budget limits.
 - Pushing, publishing, deleting content, or rewriting git history.
 
-## Python conventions (apply once code exists)
+## Python conventions
 - Python 3.12, managed with `uv`; `ruff` for lint and format; type hints everywhere; `mypy` clean.
 - Pydantic v2 for every schema. Validate at the boundaries: frontmatter, LLM output, API responses.
 - Keep packages separate: `kbcore` has no network access, `kbserver` is read-only and makes no LLM calls, and only `kbingest` talks to the internet and the LLM.
