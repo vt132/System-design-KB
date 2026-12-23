@@ -6,7 +6,7 @@ A public, AI-agent-friendly knowledge base of **system-design components** (data
 - **For AI agents:** deterministic, **vectorless** lookup over MCP, REST and static files. It uses a capability tree, concept tags, full-text search and facet filters. There are no embeddings and no LLM calls at query time.
 - **Self-growing:** a Python pipeline finds new technologies, keeps entries up to date, and opens pull requests within a ~$10/month LLM budget. Layered defences protect it against poisoning.
 
-> **Status: MVP in progress.** 13 hand-checked cards and 43 stubs (27 concepts, 16 components), served over MCP and REST. The growth pipeline is partly built: it finds candidates and drafts stubs (M5 and part of M6), but doesn't open pull requests or update entries by itself yet (rest of M6, M7). See [status](.agents/memory/status.md).
+> **Status: MVP in progress.** 13 hand-checked cards and 43 stubs (27 concepts, 16 components), served over MCP and REST. The growth pipeline is partly built: it finds candidates, drafts stubs and turns a batch into a pull request on command (M5 and most of M6), but doesn't run on a schedule or update entries by itself yet (M7). See [status](.agents/memory/status.md).
 
 ![System overview](docs/images/architecture-overview.svg)
 

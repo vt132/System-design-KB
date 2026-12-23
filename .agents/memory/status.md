@@ -3,7 +3,7 @@
 _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't append a diary._
 
 ## Phase
-**M0–M5 done (M4-6 deploy blocked on Q5). M6-0 to M6-4 built and merged (PR #5). D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch ($0.13) → 132 drafts, 22 quarantined, 1 rejected after the quarantine review and fixes (2026-12-23). Quarantine reviewed by an agent at the maintainer's request: 16 stubs added (checked against their sources by an agent, 11 corrected, then set to `reviewed: true` at the maintainer's request, 2026-12-23), 7 held (Cosmos, Fusio, Numa, PageIndex, Pi-hole, SearXNG, Serviette). The maintainer accepted the new eval baseline (Recall@5 96.97: holdout query q-sc-bg-jobs went from rank 5 to 6). Licence-file check built (`kb ingest licences`): 112 drafts with a verified or safely omitted licence, counted before the PR #5 fixes, so expect fewer. Next: maintainer refreshes the licences and reviews drafts, then M6-5 (risk classes + PR).
+**M0–M5 done (M4-6 deploy blocked on Q5). M6-0 to M6-4 built and merged (PR #5). D32 approved ($9/month, enforced in code; bootstrap split).** LLM setup verified live by the maintainer (`kb ingest llm-check`, $0.000239 spent). M6-3 (triage worker) built and tested offline; dry run on 200 real candidates: ~$0.18. L1 tuned (12 flags → 0). First real batch ($0.13) → 132 drafts, 22 quarantined, 1 rejected after the quarantine review and fixes (2026-12-23). Quarantine reviewed by an agent at the maintainer's request: 16 stubs added (checked against their sources by an agent, 11 corrected, then set to `reviewed: true` at the maintainer's request, 2026-12-23), 7 held (Cosmos, Fusio, Numa, PageIndex, Pi-hole, SearXNG, Serviette). The maintainer accepted the new eval baseline (Recall@5 96.97: holdout query q-sc-bg-jobs went from rank 5 to 6). Licence-file check built (`kb ingest licences`): 112 drafts with a verified or safely omitted licence, counted before the PR #5 fixes, so expect fewer. Next: maintainer refreshes the licences and reviews drafts, then proposes them with `kb ingest pr`.
 
 ## Done
 - **M6-0 to M6-2 (merged, PR #5):**
@@ -42,10 +42,11 @@ _Last updated: 2026-12-23. Keep this under ~60 lines. Replace stale lines; don't
 ## Next steps (task IDs from docs/10)
 1. Maintainer: refresh the licences (see In progress); decide the catalog config and licence vocab (see Open).
 2. Maintainer: connect Claude Code to the KB (M4 exit check); decide Q5 → M4-6/M4-7.
-3. M6: review the drafts, then M6-5 (risk class + PR) and M6-6 (cards). The maintainer keeps keys in `.env` (git-ignored; `kb` loads it; agents can't read it).
+3. M6: review the drafts, open the batch PR (`kb ingest pr`, then `--open`), then M6-6 (cards). The maintainer keeps keys in `.env` (git-ignored; `kb` loads it; agents can't read it).
 4. Grow golden queries toward ~50 (scenario queries are weakest: MRR 0.71).
 
 ## In progress
+- **M6-5 (branch `feat/m6-5-batch-pr`):** risk classes and `kb ingest pr` built and tested offline; no real PR opened yet. For the scheduled workflow the maintainer has to decide where the state DB lives and which token opens the PR (docs/10 M6-5).
 - PR #5 follow-up (2026-12-23): all review findings are fixed and merged. On the machine with the state DB, run `kb ingest licences --refresh` once: it re-reads the licence files with the new rules and rebuilds the drafts ($0). Expect some drafts to move to quarantine.
 
 ## Local environment note

@@ -98,6 +98,11 @@ Runs at validation time on every entry, whether written by the LLM or by a perso
 | Contributor PRs | **Never auto-merged** |
 
 - **One PR per batch**, so a bad batch can be reverted in one step.
+- **As implemented (M6-5, `kbingest/checks/risk.py`):** code compares each file before and after the change; what a worker or PR description claims doesn't count. A batch gets the class of its riskiest change. Anything the table doesn't name needs human review. Three cases are stricter than the table says:
+  - a new stub that says `reviewed: true` needs human review;
+  - so does any change to an entry that stays `reviewed: true`, because a person approved the old text;
+  - version and status updates need human review until the update worker (M7) can prove that they match the release API.
+- **Auto-merge is not switched on.** The class is only shown in the PR; a person merges every PR.
 - **CI hygiene (T7):** untrusted PRs are validated in a workflow **without secrets** (no `pull_request_target` with checkout of PR code). LLM jobs only run on the scheduled workflow, on trusted branches.
 
 ### L7: Protect demand signals (T6, T10)

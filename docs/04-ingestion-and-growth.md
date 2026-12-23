@@ -85,6 +85,7 @@ As implemented (M6-3):
   - tags must resolve to concepts, else they are dropped;
   - the serve-safe rules, injection flags from the README (L1) and confidence below 0.5 send it to quarantine;
   - finally `kb validate` runs on a temporary copy of the KB.
+- **Pull request (M6-5):** `kb ingest pr` turns a batch's accepted drafts into one PR with its risk class (docs/08 L6). Quarantined and rejected drafts never get in.
 
 ## 4.5 Phase 4: Promotion to cards
 
