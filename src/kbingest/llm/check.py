@@ -101,7 +101,7 @@ def run_llm_check(client: LLMClient, triage: TaskConfig) -> list[CallReport]:
                 values={"hint": hint},
                 schema=CheckAnswer,
             )
-        except Exception as exc:  # report every failure; the ledger already released or settled
+        except Exception as exc:  # report every failure; the ledger already accounts for it
             reports.append(CallReport(name, max_out, budget, f"{type(exc).__name__}: {exc}"[:300]))
             continue
         reports.append(

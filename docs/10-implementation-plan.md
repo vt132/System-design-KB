@@ -189,7 +189,7 @@ Exit: one budgeted triage batch produces stubs as a PR that passes every gate.
 - **Live check:** D32 approved; `kb ingest llm-check` verified the key, ledger and thinking settings ($0.000239).
 - **M6-3 built and tested offline** (the exit check):
   - `kb ingest triage [--limit N] [--dry-run]`, `kb ingest collect`, `kb ingest drafts`;
-  - batch submit and collect with ledger reservation (`llm/batch.py`);
+  - batch submit and collect with ledger reservation (`llm/batch.py`); collect is one transaction, and a cut-off submission is found again by its job name;
   - triage worker (`llm/workers/triage.py`): README excerpts, deterministic facets and links, serve-safe and collision checks, then `kb validate` on a copy of the KB, giving `draft` / `quarantined` / `rejected`;
   - dry run on 200 real candidates: ~$0.18 expected, $0.30 reserved, 12 flagged by L1 (8 of them on a bare "you must").
 - **L1 tuning (D25):** only the excerpt sent to the LLM is checked, and the bare "you must" was dropped (12 flags → 0).

@@ -9,6 +9,8 @@ from __future__ import annotations
 import datetime as dt
 import re
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
 
@@ -70,6 +72,19 @@ def _statements(sql: str) -> list[str]:
     ):
         raise MigrationError(f"unterminated statement: {buf.strip()[:60]}")
     return out
+
+
+@contextmanager
+def transaction(con: sqlite3.Connection) -> Iterator[None]:
+    """All writes in the block or none, also on Ctrl-C. Takes the write lock at the start, so a
+    check made inside the block still holds when it commits."""
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    con.execute("COMMIT")
 
 
 def connect(path: Path = DEFAULT_PATH) -> sqlite3.Connection:

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -91,6 +92,34 @@ class LLMResponse:
     model_version: str | None = None
 
 
+class NotAccepted(Exception):
+    """The provider certainly did not take the request, so nothing can be billed. Backends raise
+    it (with the cause attached) only when that is sure; after any other error, such as a read
+    timeout, the request may be running and its reservation must stay in the ledger."""
+
+
+@contextmanager
+def refusals() -> Iterator[None]:
+    """Turn the google-genai errors that prove a request was refused into `NotAccepted`."""
+    from google.genai import errors
+
+    try:
+        yield
+    except errors.ClientError as exc:
+        if exc.code in (408, 499):  # timed out or cancelled: it may have been taken
+            raise
+        raise NotAccepted(f"{type(exc).__name__}: {exc}") from exc
+    except Exception as exc:
+        # No connection, so nothing was sent. The SDK uses httpx or its fork httpx2.
+        kind = type(exc)
+        if kind.__module__.startswith("httpx") and kind.__name__ in (
+            "ConnectError",
+            "ConnectTimeout",
+        ):
+            raise NotAccepted(f"{kind.__name__}: {exc}") from exc
+        raise
+
+
 class Backend(Protocol):
     def generate(self, request: LLMRequest) -> LLMResponse: ...
 
@@ -124,9 +153,11 @@ class GeminiBackend:
         self._client = genai.Client(api_key=api_key)
 
     def generate(self, request: LLMRequest) -> LLMResponse:
-        resp = self._client.models.generate_content(
-            model=request.model, contents=request.prompt, config=gemini_config(request)
-        )
+        config = gemini_config(request)
+        with refusals():
+            resp = self._client.models.generate_content(
+                model=request.model, contents=request.prompt, config=config
+            )
         return LLMResponse(resp.text or "", usage_from(resp.usage_metadata), resp.model_version)
 
 
@@ -194,7 +225,9 @@ class LLMClient:
         values: dict[str, str],
         schema: type[O],
     ) -> Outcome[O]:
-        """One interactive call. Raises PriceCheckRequired or BudgetExceeded before sending."""
+        """One interactive call. Raises PriceCheckRequired or BudgetExceeded before sending.
+        If it fails without proof that the provider refused it, the worst-case cost stays reserved:
+        it may have been billed."""
         self.price_guard(self.con, config.model)
         price = self.prices[config.model]
         text = prompt.render(**values)
@@ -214,7 +247,7 @@ class LLMClient:
         )
         try:
             response = self.backend.generate(request)
-        except Exception:
+        except NotAccepted:
             self.ledger.release(reservation)
             raise
         usage = response.usage

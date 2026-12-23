@@ -13,6 +13,7 @@ from kbingest.llm.client import (
     FakeBackend,
     LLMClient,
     LLMRequest,
+    NotAccepted,
     Usage,
     gemini_schema,
     usage_from,
@@ -264,9 +265,17 @@ def test_invalid_output_still_costs_and_is_recorded(con: sqlite3.Connection) -> 
     )
 
 
+def test_an_unanswered_call_stays_on_the_books(con: sqlite3.Connection) -> None:
+    client, _ = make_client(con, [TimeoutError("read timed out")])
+    with pytest.raises(TimeoutError):
+        call(client)
+    status, cost = con.execute("SELECT status, cost_usd FROM ledger").fetchone()
+    assert status == "reserved" and cost > 0, "the provider may have billed it"
+
+
 def test_failures_before_an_answer_spend_nothing(con: sqlite3.Connection) -> None:
-    client, _ = make_client(con, [ConnectionError("down")])
-    with pytest.raises(ConnectionError):
+    client, _ = make_client(con, [NotAccepted("down")])
+    with pytest.raises(NotAccepted):
         call(client)
     assert con.execute("SELECT status, cost_usd FROM ledger").fetchone() == ("released", 0)
 
@@ -339,3 +348,37 @@ def test_llm_check_flags_thinking_over_budget(con: sqlite3.Connection) -> None:
     assert b.error == "ValueError: bad budget" and "FAILED" in b.line()
     assert [(r.max_output_tokens, r.thinking_budget) for r in (a, b)] == [(300, 16), (384, 128)]
     assert "37 x 43" in backend.requests[1].prompt and backend.requests[0].thinking_budget == 16
+
+
+def test_only_proven_refusals_count_as_not_accepted() -> None:
+    httpx = pytest.importorskip("httpx")
+    errors = pytest.importorskip("google.genai.errors")
+    from kbingest.llm.client import refusals
+
+    def outcome(exc: Exception) -> type[BaseException]:
+        with pytest.raises(Exception) as info, refusals():
+            raise exc
+        return info.type
+
+    body = {"error": {"message": "x", "status": "x"}}
+    for refused in (httpx.ConnectError("no route"), errors.ClientError(400, body),
+                    errors.ClientError(429, body)):  # fmt: skip
+        assert outcome(refused) is NotAccepted, refused
+    for unsure in (httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("cut off"),
+                   errors.ClientError(408, body), errors.ServerError(503, body)):  # fmt: skip
+        assert outcome(unsure) is type(unsure), unsure
+
+
+def test_gemini_batch_is_found_by_its_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("google.genai")
+    from google.genai import types
+
+    from kbingest.llm.batch import GeminiBatchBackend
+
+    names = {"batches/a": "kb-triage-1-20261207120000", "batches/b": "kb-triage-11-20261207130000"}
+    jobs = [types.BatchJob(name=job, display_name=name) for job, name in names.items()]
+    batches = type("B", (), {"list": lambda self: iter(jobs)})()
+    backend = GeminiBatchBackend(api_key="test")
+    monkeypatch.setattr(backend, "_client", type("C", (), {"batches": batches})())
+    assert backend.find("kb-triage-11-20261207130000") == "batches/b"
+    assert backend.find("kb-triage-1") is None, "a prefix is another batch"

@@ -390,8 +390,13 @@ def ingest_triage(
     from kbcore.vocab import load_vocab
     from kbingest.fetch.client import Fetcher
     from kbingest.harvest import HOST_INTERVALS
-    from kbingest.llm.batch import GeminiBatchBackend, estimate_batch, submit_batch
-    from kbingest.llm.client import estimate_input_tokens
+    from kbingest.llm.batch import (
+        GeminiBatchBackend,
+        SubmissionUnknown,
+        estimate_batch,
+        submit_batch,
+    )
+    from kbingest.llm.client import NotAccepted, estimate_input_tokens
     from kbingest.llm.ledger import BudgetExceeded
     from kbingest.llm.pricing import PriceCheckRequired
     from kbingest.llm.prompts import load_prompt
@@ -447,29 +452,42 @@ def ingest_triage(
             items=items,
             schema=TriageOutput,
         )
-    except (BudgetExceeded, PriceCheckRequired) as exc:
+    except (BudgetExceeded, PriceCheckRequired, NotAccepted) as exc:
         typer.echo(f"not sent: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+    except SubmissionUnknown as exc:
+        typer.echo(f"{exc}. Run `kb ingest collect` to find out; don't send it again.", err=True)
         raise typer.Exit(code=1) from None
     typer.echo(f"submitted batch {batch_id}; run `kb ingest collect` later (results within 24 h)")
 
 
 @ingest_app.command("collect")
 def ingest_collect(state: StateOption = DEFAULT_STATE, kb: KbOption = Path("kb")) -> None:
-    """Collect finished triage batches: record and settle them, then build stub drafts."""
+    """Collect finished triage batches: record and settle them, then build stub drafts.
+    Batches whose submission was cut off are looked up at the provider first."""
     from collections import Counter
 
-    from kbingest.llm.batch import GeminiBatchBackend, collect_batch
+    from kbingest.llm.batch import GeminiBatchBackend, collect_batch, resolve_submission
     from kbingest.llm.schemas import TriageOutput
     from kbingest.llm.workers.triage import drafts_from_outcomes
 
     con, _, ledger, client = _llm(state, need_key=True)
     backend = GeminiBatchBackend(os.environ["GEMINI_API_KEY"])
-    pending = [r[0] for r in con.execute(
-        "SELECT id FROM llm_batches WHERE task = 'triage' AND state = 'submitted' ORDER BY id"
-    )]  # fmt: skip
+    pending = con.execute(
+        "SELECT id, state FROM llm_batches WHERE task = 'triage' "
+        "AND state IN ('submitting', 'submitted') ORDER BY id"
+    ).fetchall()
     if not pending:
         typer.echo("no triage batches waiting")
-    for batch_id in pending:
+    for batch_id, batch_state in pending:
+        if batch_state == "submitting":
+            batch_state = resolve_submission(client, backend, batch_id)
+            if batch_state == "failed":
+                typer.echo(f"batch {batch_id}: never reached the provider; candidates freed")
+                continue
+            if batch_state == "submitting":
+                typer.echo(f"batch {batch_id}: not listed by the provider yet; try again later")
+                continue
         outcomes = collect_batch(client, backend, batch_id, TriageOutput)
         if outcomes is None:
             typer.echo(f"batch {batch_id}: still running")

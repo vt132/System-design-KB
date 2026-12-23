@@ -3,13 +3,19 @@
 `submit_batch`: price guard -> reserve the whole batch's worst case in the ledger -> one provider
 job. `collect_batch`: once the job is done, validate and record every answer (the same
 `LLMClient.record` as single calls), then settle the ledger with the summed real usage at batch
-prices. A job that fails before it starts releases the reservation; jobs that run past 48 hours
-expire at the provider and come back with no results (cost $0).
+prices, all in one transaction. Jobs that run past 48 hours expire at the provider and come back
+with no results (cost $0).
+
+A submission the provider refused releases the reservation. One that was cut off (timeout, Ctrl-C,
+crash) may still be running and billed, so the batch stays `submitting`: its money stays reserved
+and its candidates aren't sent again. `resolve_submission` then finds the job by its name.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import json
+import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -21,22 +27,37 @@ from kbingest.llm.client import (
     LLMClient,
     LLMRequest,
     LLMResponse,
+    NotAccepted,
     Usage,
     estimate_input_tokens,
     gemini_config,
     gemini_schema,
+    refusals,
     usage_from,
 )
 from kbingest.llm.config import TaskConfig
 from kbingest.llm.ledger import Price
 from kbingest.llm.prompts import Prompt
-from kbingest.state import utcnow
+from kbingest.state import transaction, utcnow
 
 TERMINAL = frozenset(
     {"JOB_STATE_SUCCEEDED", "JOB_STATE_PARTIALLY_SUCCEEDED", "JOB_STATE_FAILED",
      "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"}
 )  # fmt: skip
 HAS_RESULTS = frozenset({"JOB_STATE_SUCCEEDED", "JOB_STATE_PARTIALLY_SUCCEEDED"})
+# A cut-off submission that the provider still doesn't list after this long never arrived.
+SUBMIT_GRACE = dt.timedelta(hours=1)
+
+
+class SubmissionUnknown(RuntimeError):
+    """The submission was cut off: the provider may or may not have taken the batch."""
+
+    def __init__(self, batch_id: int, cause: Exception) -> None:
+        super().__init__(
+            f"batch {batch_id}: no answer to the submission ({type(cause).__name__}: {cause}); "
+            "it may be running"
+        )
+        self.batch_id = batch_id
 
 
 @dataclass(frozen=True)
@@ -58,6 +79,7 @@ class BatchResult:
 
 class BatchBackend(Protocol):
     def submit(self, model: str, requests: list[tuple[str, LLMRequest]], name: str) -> str: ...
+    def find(self, name: str) -> str | None: ...  # the job submitted under this name, if any
     def status(self, job_name: str) -> BatchStatus: ...
     def results(self, job_name: str) -> list[BatchResult]: ...
 
@@ -77,10 +99,14 @@ class GeminiBatchBackend:
             types.InlinedRequest(contents=r.prompt, config=gemini_config(r), metadata={"key": k})
             for k, r in requests
         ]
-        job = self._client.batches.create(
-            model=model, src=src, config=types.CreateBatchJobConfig(display_name=name)
-        )
+        config = types.CreateBatchJobConfig(display_name=name)
+        with refusals():
+            job = self._client.batches.create(model=model, src=src, config=config)
         return str(job.name)
+
+    def find(self, name: str) -> str | None:
+        jobs = self._client.batches.list()  # a pager: iterating fetches every page
+        return next((str(j.name) for j in jobs if j.display_name == name), None)
 
     def status(self, job_name: str) -> BatchStatus:
         job = self._client.batches.get(name=job_name)
@@ -114,12 +140,17 @@ class FakeBatchBackend:
     polls: int = 1
     final_state: str = "JOB_STATE_SUCCEEDED"
     jobs: dict[str, list[tuple[str, LLMRequest]]] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)  # submitted name -> job
     _checks: dict[str, int] = field(default_factory=dict)
 
     def submit(self, model: str, requests: list[tuple[str, LLMRequest]], name: str) -> str:
         job = f"batches/{len(self.jobs) + 1}"
         self.jobs[job] = requests
+        self.names[name] = job
         return job
+
+    def find(self, name: str) -> str | None:
+        return self.names.get(name)
 
     def status(self, job_name: str) -> BatchStatus:
         self._checks[job_name] = self._checks.get(job_name, 0) + 1
@@ -196,7 +227,8 @@ def submit_batch(
     schema: type[BaseModel],
 ) -> int:
     """Reserve and submit one batch; returns the local batch id. Raises PriceCheckRequired or
-    BudgetExceeded before anything is sent."""
+    BudgetExceeded before anything is sent, NotAccepted if the provider refused the batch, and
+    SubmissionUnknown if it may have taken it (see `resolve_submission`)."""
     if not items:
         raise ValueError("an empty batch")
     client.price_guard(client.con, config.model)
@@ -206,34 +238,81 @@ def submit_batch(
         config.queue, config.model, estimate, prompt_version=prompt.version, calls=len(items)
     )
     now = utcnow()
-    batch_id = int(
-        client.con.execute(
-            "INSERT INTO llm_batches (task, queue, model, prompt_version, ledger_id, state, "
-            "requests, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'submitting', ?, ?, ?)",
-            (task, config.queue, config.model, prompt.version, reservation, len(items), now, now),
-        ).lastrowid
-        or 0
-    )
-    client.con.execute("UPDATE ledger SET ref = ? WHERE id = ?", (f"batch:{batch_id}", reservation))
-    client.con.executemany(
-        "INSERT INTO llm_batch_items (batch_id, key, subject, suspicious, source_text) "
-        "VALUES (?, ?, ?, ?, ?)",
-        [
-            (batch_id, key, item.subject, json.dumps(list(item.suspicious)), item.source_text)
-            for (key, _), item in zip(requests, items, strict=True)
-        ],
-    )
+    con = client.con
+    with transaction(con):
+        batch_id = int(
+            con.execute(
+                "INSERT INTO llm_batches (task, queue, model, prompt_version, ledger_id, state, "
+                "requests, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'submitting', ?, ?, ?)",
+                (task, config.queue, config.model, prompt.version, reservation, len(items), now,
+                 now),
+            ).lastrowid
+            or 0
+        )  # fmt: skip
+        con.execute("UPDATE ledger SET ref = ? WHERE id = ?", (f"batch:{batch_id}", reservation))
+        con.executemany(
+            "INSERT INTO llm_batch_items (batch_id, key, subject, suspicious, source_text) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [
+                (batch_id, key, item.subject, json.dumps(list(item.suspicious)), item.source_text)
+                for (key, _), item in zip(requests, items, strict=True)
+            ],
+        )
     try:
-        job = backend.submit(config.model, requests, f"kb-{task}-{batch_id}")
-    except Exception as exc:
-        client.ledger.release(reservation)
-        _set_state(client, batch_id, "failed", f"submit failed: {type(exc).__name__}: {exc}")
+        job = backend.submit(config.model, requests, _job_name(task, batch_id, now))
+    except NotAccepted as exc:
+        with transaction(con):
+            client.ledger.release(reservation)
+            _set_state(client, batch_id, "failed", f"submit refused: {exc}")
         raise
+    except Exception as exc:
+        unknown = SubmissionUnknown(batch_id, exc)
+        _set_state(client, batch_id, "submitting", str(unknown))
+        raise unknown from exc
+    _set_submitted(client, batch_id, job)
+    return batch_id
+
+
+def _job_name(task: str, batch_id: int, created_at: str) -> str:
+    """The provider-side name. The time keeps it unique when a new state DB restarts the ids."""
+    return f"kb-{task}-{batch_id}-{re.sub(r'[^0-9]', '', created_at)[:14]}"
+
+
+def resolve_submission(
+    client: LLMClient,
+    backend: BatchBackend,
+    batch_id: int,
+    now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
+) -> str:
+    """Settle what happened to a cut-off submission; returns the batch's new state.
+    - The provider lists the job: `submitted`, ready for `collect_batch`.
+    - It doesn't, and SUBMIT_GRACE has passed: `failed`; the money and candidates are freed.
+    - It doesn't yet: still `submitting`."""
+    row = client.con.execute(
+        "SELECT task, created_at, ledger_id, state FROM llm_batches WHERE id = ?", (batch_id,)
+    ).fetchone()
+    if row is None or row[3] != "submitting":
+        raise ValueError(f"batch {batch_id} has no open submission")
+    task, created_at, reservation, _ = row
+    overdue = now() - dt.datetime.fromisoformat(created_at) > SUBMIT_GRACE
+    job = backend.find(_job_name(task, batch_id, created_at))
+    if job is not None:
+        _set_submitted(client, batch_id, job)
+        return "submitted"
+    if not overdue:
+        return "submitting"
+    with transaction(client.con):
+        client.ledger.release(reservation)
+        _set_state(client, batch_id, "failed", "the submission never reached the provider")
+    return "failed"
+
+
+def _set_submitted(client: LLMClient, batch_id: int, job: str) -> None:
     client.con.execute(
-        "UPDATE llm_batches SET job_name = ?, state = 'submitted', updated_at = ? WHERE id = ?",
+        "UPDATE llm_batches SET job_name = ?, state = 'submitted', error = NULL, updated_at = ? "
+        "WHERE id = ? AND state = 'submitting'",
         (job, utcnow(), batch_id),
     )
-    return batch_id
 
 
 def _set_state(client: LLMClient, batch_id: int, state: str, error: str | None = None) -> None:
@@ -246,7 +325,8 @@ def _set_state(client: LLMClient, batch_id: int, state: str, error: str | None =
 def collect_batch[O: BaseModel](
     client: LLMClient, backend: BatchBackend, batch_id: int, schema: type[O]
 ) -> list[BatchOutcome[O]] | None:
-    """None while the job runs. When it is done: every item's outcome, recorded and settled."""
+    """None while the job runs. When it is done: every item's outcome, recorded and settled in
+    one transaction, so an interrupted collect can simply be run again."""
     row = client.con.execute(
         "SELECT job_name, task, queue, model, prompt_version, ledger_id, state "
         "FROM llm_batches WHERE id = ?",
@@ -269,51 +349,58 @@ def collect_batch[O: BaseModel](
         )
     }
     results = backend.results(job) if status.state in HAS_RESULTS else []
+    price = client.prices[model]
     config = TaskConfig.model_construct(queue=queue, model=model, batch=True, max_output_tokens=1)
     used = Usage(0, 0, 0)
     invalid = 0
     outcomes: dict[str, BatchOutcome[O]] = {}
-    for r in results:
-        if r.key not in items or r.key in outcomes:
-            continue  # not ours, or a duplicate
-        subject, suspicious, source = items[r.key]
-        if r.response is None:
-            outcomes[r.key] = BatchOutcome(
-                subject, None, r.error or "no response", None, suspicious, source
+    with transaction(client.con):
+        state = client.con.execute(
+            "SELECT state FROM llm_batches WHERE id = ?", (batch_id,)
+        ).fetchone()[0]
+        if state != "submitted":  # another `collect` was faster
+            raise ValueError(f"batch {batch_id} is not waiting for results")
+        for r in results:
+            if r.key not in items or r.key in outcomes:
+                continue  # not ours, or a duplicate
+            subject, suspicious, source = items[r.key]
+            if r.response is None:
+                outcomes[r.key] = BatchOutcome(
+                    subject, None, r.error or "no response", None, suspicious, source
+                )
+                continue
+            u = r.response.usage
+            used = Usage(
+                used.input_tokens + u.input_tokens,
+                used.output_tokens + u.output_tokens,
+                used.thought_tokens + u.thought_tokens,
             )
-            continue
-        u = r.response.usage
-        used = Usage(
-            used.input_tokens + u.input_tokens,
-            used.output_tokens + u.output_tokens,
-            used.thought_tokens + u.thought_tokens,
+            output, error, output_id = client.record(
+                task=task,
+                config=config,
+                subject=subject,
+                prompt_version=prompt_version,
+                ledger_id=reservation,
+                text=r.response.text,
+                schema=schema,
+            )
+            invalid += output is None
+            outcomes[r.key] = BatchOutcome(subject, output, error, output_id, suspicious, source)
+        for key, (subject, suspicious, source) in items.items():
+            if key not in outcomes:
+                reason = status.error or f"no result ({status.state})"
+                outcomes[key] = BatchOutcome(subject, None, reason, None, suspicious, source)
+        cost = price.cost(used.input_tokens, used.billed_output_tokens, batch=True)
+        client.ledger.settle(
+            reservation,
+            input_tokens=used.input_tokens,
+            output_tokens=used.output_tokens,
+            thought_tokens=used.thought_tokens,
+            cost_usd=cost,
+            invalid_outputs=invalid,
         )
-        output, error, output_id = client.record(
-            task=task,
-            config=config,
-            subject=subject,
-            prompt_version=prompt_version,
-            ledger_id=reservation,
-            text=r.response.text,
-            schema=schema,
-        )
-        invalid += output is None
-        outcomes[r.key] = BatchOutcome(subject, output, error, output_id, suspicious, source)
-    for key, (subject, suspicious, source) in items.items():
-        if key not in outcomes:
-            reason = status.error or f"no result ({status.state})"
-            outcomes[key] = BatchOutcome(subject, None, reason, None, suspicious, source)
-    cost = client.prices[model].cost(used.input_tokens, used.billed_output_tokens, batch=True)
-    client.ledger.settle(
-        reservation,
-        input_tokens=used.input_tokens,
-        output_tokens=used.output_tokens,
-        thought_tokens=used.thought_tokens,
-        cost_usd=cost,
-        invalid_outputs=invalid,
-    )
-    failed = status.state not in HAS_RESULTS
-    _set_state(client, batch_id, "failed" if failed else "collected", status.error)
+        failed = status.state not in HAS_RESULTS
+        _set_state(client, batch_id, "failed" if failed else "collected", status.error)
     return [outcomes[k] for k in sorted(outcomes, key=int)]
 
 

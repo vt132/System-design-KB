@@ -11,8 +11,15 @@ import yaml
 
 from kbcore.vocab import load_vocab
 from kbingest.fetch.client import Fetcher
-from kbingest.llm.batch import FakeBatchBackend, collect_batch, submit_batch
-from kbingest.llm.client import FakeBackend, LLMClient, LLMRequest, Usage
+from kbingest.llm.batch import (
+    BatchItem,
+    FakeBatchBackend,
+    SubmissionUnknown,
+    collect_batch,
+    resolve_submission,
+    submit_batch,
+)
+from kbingest.llm.client import FakeBackend, LLMClient, LLMRequest, NotAccepted, Usage
 from kbingest.llm.config import TaskConfig
 from kbingest.llm.ledger import Ledger, Price
 from kbingest.llm.prompts import load_prompt
@@ -213,26 +220,103 @@ def test_reprocess_recovers_answers_after_a_schema_fix(tmp_path: Path, mini_kb: 
     )
 
 
-def test_failed_submit_releases_the_reservation(tmp_path: Path) -> None:
+class CutOff(FakeBatchBackend):
+    """A submission that ends in `error`, with the job `taken` by the provider or not."""
+
+    def __init__(self, error: BaseException, taken: bool) -> None:
+        super().__init__(lambda r: ANSWERS["MemQ"], usage=lambda r, t: Usage(1000, 100, 0))
+        self.error, self.taken = error, taken
+
+    def submit(self, model: str, requests: list[tuple[str, LLMRequest]], name: str) -> str:
+        if self.taken:
+            super().submit(model, requests, name)
+        raise self.error
+
+
+def one_item_setup(tmp_path: Path) -> tuple[sqlite3.Connection, LLMClient, list[BatchItem]]:
     con = connect(tmp_path / "state.sqlite")
     seed(con)
-
-    class Down(FakeBatchBackend):
-        def submit(self, model: str, requests: list[tuple[str, LLMRequest]], name: str) -> str:
-            raise ConnectionError("provider down")
-
-    from kbingest.llm.batch import BatchItem
-
     ledger = Ledger(con, 1.0, {"triage": 1.0})
     client = LLMClient(FakeBackend([]), ledger, con, {"m": PRICE}, price_guard=lambda c, m: None)
-    items = [BatchItem("gh:o/memq", {"scope": "", "categories": "", "concepts": "",
-                                     "candidate": "{}", "readme": ""})]  # fmt: skip
-    with pytest.raises(ConnectionError):
-        submit_batch(client, Down(fake_answer), task="triage", config=CONFIG,
-                     prompt=load_prompt("triage"), items=items, schema=TriageOutput)  # fmt: skip
-    assert ledger.spent() == 0
+    values = {"scope": "", "categories": "", "concepts": "", "candidate": "{}", "readme": ""}
+    return con, client, [BatchItem("gh:o/memq", values)]
+
+
+def submit_one(client: LLMClient, backend: FakeBatchBackend, items: list[BatchItem]) -> int:
+    return submit_batch(client, backend, task="triage", config=CONFIG,
+                        prompt=load_prompt("triage"), items=items,
+                        schema=TriageOutput)  # fmt: skip
+
+
+def waiting(con: sqlite3.Connection) -> set[str]:
+    return {c.key for c in select_candidates(con, 10, load_prompt("triage").version)}
+
+
+def test_refused_submit_releases_the_reservation(tmp_path: Path) -> None:
+    con, client, items = one_item_setup(tmp_path)
+    with pytest.raises(NotAccepted):
+        submit_one(client, CutOff(NotAccepted("400"), taken=False), items)
+    assert client.ledger.spent() == 0
     assert con.execute("SELECT state FROM llm_batches").fetchone() == ("failed",)
-    assert len(select_candidates(con, 10, load_prompt("triage").version)) == 4, "can retry"
+    assert "gh:o/memq" in waiting(con), "can retry"
+
+
+@pytest.mark.parametrize(
+    ("error", "raised"),
+    [(TimeoutError("read timed out"), SubmissionUnknown), (KeyboardInterrupt(), KeyboardInterrupt)],
+)
+def test_cut_off_submission_that_arrived_is_found_and_paid_once(
+    tmp_path: Path, error: BaseException, raised: type[BaseException]
+) -> None:
+    con, client, items = one_item_setup(tmp_path)
+    backend = CutOff(error, taken=True)
+    with pytest.raises(raised):
+        submit_one(client, backend, items)
+    assert client.ledger.spent() > 0, "it may be billed, so the money stays reserved"
+    assert "gh:o/memq" not in waiting(con), "and its candidates aren't sent a second time"
+
+    assert resolve_submission(client, backend, 1) == "submitted"
+    outcomes = collect_batch(client, backend, 1, TriageOutput)
+    assert outcomes is not None and outcomes[0].output is not None
+    # 1000 in x $0.15/M + 100 out x $1.25/M
+    assert client.ledger.spent() == pytest.approx(0.000275)
+
+
+def test_cut_off_submission_that_never_arrived_is_freed_after_the_grace_period(
+    tmp_path: Path,
+) -> None:
+    con, client, items = one_item_setup(tmp_path)
+    backend = CutOff(TimeoutError(), taken=False)
+    with pytest.raises(SubmissionUnknown):
+        submit_one(client, backend, items)
+    assert resolve_submission(client, backend, 1) == "submitting", "too early to be sure"
+    assert client.ledger.spent() > 0 and "gh:o/memq" not in waiting(con)
+
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(minutes=61)
+    assert resolve_submission(client, backend, 1, now=lambda: later) == "failed"
+    assert client.ledger.spent() == 0 and "gh:o/memq" in waiting(con)
+
+
+def test_interrupted_collect_can_be_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    con, client, items = one_item_setup(tmp_path)
+    backend = FakeBatchBackend(lambda r: ANSWERS["MemQ"], usage=lambda r, t: Usage(1000, 100, 0))
+    batch = submit_one(client, backend, items)
+
+    def killed(*args: object, **kw: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as m:
+        m.setattr("kbingest.llm.batch._set_state", killed)  # the last write of a collect
+        with pytest.raises(KeyboardInterrupt):
+            collect_batch(client, backend, batch, TriageOutput)
+    assert con.execute("SELECT count(*) FROM llm_outputs").fetchone() == (0,)
+
+    outcomes = collect_batch(client, backend, batch, TriageOutput)
+    assert outcomes is not None and outcomes[0].output is not None
+    assert con.execute("SELECT count(*) FROM llm_outputs").fetchone() == (1,), "stored once"
+    assert client.ledger.spent() == pytest.approx(0.000275)
 
 
 def test_validate_drafts_rejects_what_kb_validate_rejects(mini_kb: Path) -> None:
