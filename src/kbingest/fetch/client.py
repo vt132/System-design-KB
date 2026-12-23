@@ -10,12 +10,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 import time
 import urllib.robotparser
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -204,6 +206,18 @@ class Fetcher:
         if status != 200:
             raise FetchError(url, f"HTTP {status}", status)
         return FetchResult(url, status, body, resp_headers.get("content-type"), changed=True)
+
+    def request_json(
+        self, method: str, url: str, payload: object, headers: Mapping[str, str]
+    ) -> tuple[int, Any]:
+        """(status, parsed JSON or None) of an authenticated API call, whatever the status. Never
+        cached: the answer may depend on the token. A write can be sent twice (a retry after a
+        timeout), so callers must handle "already exists"."""
+        status, body, _ = self._send(method, url, headers, json=payload)
+        try:
+            return status, json.loads(body)
+        except ValueError:
+            return status, None
 
 
 def _retry_after(value: str | None, attempt: int) -> float:

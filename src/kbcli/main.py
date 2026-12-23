@@ -626,3 +626,64 @@ def ingest_licences(
         typer.echo("the others are gone or GitHub had an error; run this again to retry them")
     _rebuild(con, collected_batches(con), kb)
     con.close()
+
+
+@ingest_app.command("pr")
+def ingest_pr(
+    batch: Annotated[
+        int | None, typer.Option("--batch", help="Batch id (needed if there are several).")
+    ] = None,
+    only: Annotated[
+        list[str] | None,
+        typer.Option("--only", help="Propose just this entry id (repeatable)."),
+    ] = None,
+    open_pr: Annotated[
+        bool, typer.Option("--open", help="Really push a branch to GitHub and open the PR.")
+    ] = False,
+    repo: Annotated[
+        str, typer.Option("--repo", envvar="GITHUB_REPOSITORY", help="owner/name of this KB.")
+    ] = "",
+    base: Annotated[str, typer.Option("--base", help="Branch the PR should merge into.")] = "main",
+    state: StateOption = DEFAULT_STATE,
+    kb: KbOption = Path("kb"),
+) -> None:
+    """Turn a triage batch's accepted drafts into one pull request (docs/08 L6, M6-5).
+    Without --open it only shows the PR. Drafts are re-checked first; nothing is ever merged."""
+    from kbingest import pr
+    from kbingest.fetch.client import Fetcher, FetchError
+    from kbingest.llm.workers.triage import collected_batches
+    from kbingest.state import connect
+
+    token = os.environ.get("KB_PR_TOKEN", "")
+    if open_pr and not (token and repo):
+        typer.echo("--open needs KB_PR_TOKEN and --repo (or GITHUB_REPOSITORY)", err=True)
+        raise typer.Exit(code=2)
+    con = connect(state)
+    try:
+        with Fetcher(con) as fetcher:
+            github = pr.GitHub(fetcher, token, repo) if open_pr else None
+            if github and (started := pr.unfinished(con, repo)) is not None:
+                done = pr.finish(con, github, started)
+                typer.echo(f"finished the PR of an interrupted run: {done.url}")
+                typer.echo("nothing new was proposed; run the command again for that")
+                return
+            batches = collected_batches(con)
+            if batch is None and len(batches) != 1:
+                listed = ", ".join(map(str, batches)) or "none"
+                typer.echo(f"choose a batch with --batch (collected: {listed})", err=True)
+                raise typer.Exit(code=2)
+            target = pr.check_base(github, kb, base) if github else None
+            planned = pr.plan(con, kb, batches[0] if batch is None else batch, only or ())
+            if github and target:
+                done = pr.publish(con, github, target, planned)
+                typer.echo(f"opened {done.url} ({planned.verdict.risk.label})")
+            else:
+                typer.echo(f"{planned.title}\n\n{planned.body}")
+                typer.echo("nothing was sent; add --open to create this PR")
+    except (pr.PublishError, FetchError, ValueError) as exc:
+        typer.echo(f"no PR: {exc}", err=True)
+        if repo and pr.unfinished(con, repo) is not None:
+            typer.echo("the PR was started: run the command again to finish it", err=True)
+        raise typer.Exit(code=1) from None
+    finally:
+        con.close()

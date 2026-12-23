@@ -64,7 +64,7 @@ Design goal: **untrusted text can only ever become data in fixed fields. It can 
   - licence and maintenance come from structured sources, never from the LLM;
   - **licence files (`kb ingest licences`, 2026-12-23):** each project's own licence files are read from its repository and replace the registry data when they are plain and fully recognised. Split editions (also when each licence has its own file, e.g. MIT + BUSL-1.1), restricted terms, unrecognised or missing files, and any open-source result that GitHub doesn't independently confirm, quarantine the draft; so does a licence that was never checked. An edition folder (`ee/`, `enterprise/`, ...) without a licence file of its own also quarantines it, and a repository that GitHub answers for only in part stays unchecked;
   - if the sources disagree on the licence, the draft is quarantined;
-  - a licence term the vocabulary doesn't know (e.g. Commons Clause) quarantines the draft; it is never dropped silently;
+  - a licence term the vocabulary doesn't know quarantines the draft; it is never dropped silently. Restricted terms such as Commons Clause or the Sustainable Use License do too: the vocabulary has values for them, but only a person sets those;
   - `GPL-3.0` and similar ids don't say "only" or "or later", so the licence facet is left out unless another source gives the exact variant;
   - a draft written without a README (under 200 characters of source text) is quarantined as ungrounded. The text each request carried is stored, so later fetches can't ground it after the fact. A README that could not be read (network error, rate limit) is not a missing one: that candidate waits for a later batch;
   - any number, version, licence name or "open source" claim in the generated text must appear in what the model was given (the README excerpt and the candidate data). Numbers with a unit or a `v` count too (`10TB`, `5 ms`, `v9.9`; `100k` equals `100,000`), and licence names must match as whole words;
@@ -98,6 +98,11 @@ Runs at validation time on every entry, whether written by the LLM or by a perso
 | Contributor PRs | **Never auto-merged** |
 
 - **One PR per batch**, so a bad batch can be reverted in one step.
+- **As implemented (M6-5, `kbingest/checks/risk.py`):** code compares each file before and after the change; what a worker or PR description claims doesn't count. A batch gets the class of its riskiest change. Anything the table doesn't name needs human review. Three cases are stricter than the table says:
+  - a new stub that says `reviewed: true` needs human review;
+  - so does any change to an entry that stays `reviewed: true`, because a person approved the old text;
+  - version and status updates need human review until the update worker (M7) can prove that they match the release API.
+- **Auto-merge is not switched on.** The class is only shown in the PR; a person merges every PR.
 - **CI hygiene (T7):** untrusted PRs are validated in a workflow **without secrets** (no `pull_request_target` with checkout of PR code). LLM jobs only run on the scheduled workflow, on trusted branches.
 
 ### L7: Protect demand signals (T6, T10)
